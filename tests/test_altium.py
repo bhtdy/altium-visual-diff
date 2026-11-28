@@ -1,0 +1,64 @@
+from altium_monkey import AltiumPcbDoc
+
+from git_altium.altium import diff_snapshots, dump_snapshot, render_file, render_pair, sniff_kind
+from git_altium.svgdiff import diff_svg
+
+from helpers import make_pcb, make_sch
+
+
+def _changes(old, new):
+    return {(c.section, c.action, c.label) for c in diff_snapshots(old.snapshot, new.snapshot)}
+
+
+def test_pcb_semantic_and_visual_diff(tmp_path):
+    a = make_pcb(tmp_path / "a.PcbDoc", variant=1)
+    b = make_pcb(tmp_path / "b.PcbDoc", variant=2)
+    old, new = render_pair(a.read_bytes(), b.read_bytes(), "x.PcbDoc")
+    changes = _changes(old, new)
+    assert ("components", "added", "C1") in changes
+    assert not any(c[1] == "removed" for c in changes if c[0] == "components")
+    nets = {c.label: c for c in diff_snapshots(old.snapshot, new.snapshot) if c.section == "nets"}
+    assert any("vias: 0 -> 1" in d for d in nets["VCC"].details)
+    _, stats = diff_svg(old.svg, new.svg)
+    assert stats.added > 0 and stats.same > 0
+
+
+def test_pcb_visual_diff_survives_bounding_box_growth(tmp_path):
+    """altium-monkey rebases SVG coordinates to each file's bounds; the pair must share a frame."""
+    a = make_pcb(tmp_path / "a.PcbDoc")
+    doc = AltiumPcbDoc.from_file(str(a))
+    doc.add_track((-3000, 700), (-2500, 700), width_mils=10, net="GND")
+    doc.add_track((900, 3000), (900, 3500), width_mils=10, net="GND")
+    doc.save(str(tmp_path / "b.PcbDoc"))
+    old, new = render_pair(a.read_bytes(), (tmp_path / "b.PcbDoc").read_bytes(), "x.PcbDoc")
+    _, stats = diff_svg(old.svg, new.svg)
+    assert stats.added == 2 and stats.removed == 0 and stats.same > 5
+    # Independent renders of the same two files would not line up:
+    _, unaligned = diff_svg(render_file(a).svg, render_file(tmp_path / "b.PcbDoc").svg)
+    assert unaligned.same == 0
+
+
+def test_pcb_identical_files_have_no_changes(tmp_path):
+    a = render_file(make_pcb(tmp_path / "a.PcbDoc"))
+    b = render_file(make_pcb(tmp_path / "b.PcbDoc"))
+    assert diff_snapshots(a.snapshot, b.snapshot) == []
+    _, stats = diff_svg(a.svg, b.svg)
+    assert stats.added == stats.removed == 0
+
+
+def test_schematic_semantic_and_visual_diff(tmp_path):
+    old = render_file(make_sch(tmp_path / "a.SchDoc", variant=1))
+    new = render_file(make_sch(tmp_path / "b.SchDoc", variant=2))
+    changes = _changes(old, new)
+    assert any(c[0] == "net labels" and c[1] == "added" and c[2].startswith("SIG_B") for c in changes)
+    assert any(c[0] == "components" and c[1] == "added" and c[2].startswith("C1") for c in changes)
+    _, stats = diff_svg(old.svg, new.svg)
+    assert stats.added > 0 and stats.removed == 0
+
+
+def test_dump_is_stable_and_sniffing_works(tmp_path):
+    path = make_pcb(tmp_path / "a.PcbDoc")
+    text = dump_snapshot(render_file(path).snapshot)
+    assert "[components]" in text and "R1" in text
+    assert sniff_kind(path.read_bytes()) == "pcb"
+    assert sniff_kind(make_sch(tmp_path / "a.SchDoc").read_bytes()) == "schematic"

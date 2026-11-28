@@ -1,0 +1,116 @@
+# altium-visual-diff
+
+Command line tool and Python library behind the `git altium` command. It is the diff engine for the
+[altium-git-extension](https://github.com/bhtdy/altium-git-extension) Altium Designer plug-in, but works on its own.
+
+A Git extension for Altium Designer projects that works with **Git LFS** and gives you:
+
+* **Visual diffs** of schematics (`.SchDoc`) and PCBs (`.PcbDoc`) in your browser:
+  removed geometry in red, added in green, unchanged in grey. Switch between *Diff / Old / New*,
+  flicker between revisions (`space`), jump between changed areas (`n` / `p`), and toggle PCB layers. The layer panel
+  shows each layer's colour, lists layers in draw order (top of the list is drawn in front; drag the ☰ handle to
+  reorder, "Reset order" restores the Altium-style default), and "Layer colours in Diff mode" tints unchanged
+  geometry with its layer colour instead of grey.
+* **Object-level change lists** next to the drawing: components added/removed/moved/re-parametrised,
+  net labels, ports, wires, PCB nets (track length, vias, pads), design rules.
+* **Rename tracking**: Altium files are compressed binaries (and LFS pointers), so git rarely detects renames. A deleted
+  and an added document of the same kind are paired as a rename when they contain mostly the same components and nets
+  (moving/renaming a file, across commits, or an unstaged rename in the working tree) and shown as `old -> new`.
+* **Readable `git diff` output** for binary Altium files (text summary via a `textconv` driver).
+* **Git LFS aware**: blobs that are LFS pointers are transparently resolved (local LFS store first,
+  then `git lfs smudge` to fetch), for both sides of every diff.
+
+Parsing and rendering is done by [altium-monkey](https://github.com/wavenumber-eng/altium_monkey)
+(no Altium installation required). git-altium adds the Git/LFS plumbing, an element-level SVG diff
+and the viewer. Alternatives evaluated: `vadmium/python-altium` (SchDoc only), `SunboX/altium-toolkit`
+(JS), `issus/AltiumSharp` (libraries only), `akiselev/altium-cli` (Rust).
+
+## Install
+
+Requires Python 3.12+, Git and (for LFS) git-lfs.
+
+```powershell
+git clone https://github.com/bhtdy/altium-visual-diff
+cd altium-visual-diff
+python -m venv .venv
+.\.venv\Scripts\pip install -e .[dev]
+.\.venv\Scripts\python -m git_altium register
+```
+
+Nothing needs to be on `PATH`. `register` (run once per machine, no repo needed) adds a global git alias
+`alias.altium` that points at this virtualenv's Python, so `git altium <command>` works in every repository
+from any directory. Re-run it if you move or recreate the venv. (If you prefer, `pipx install -e .` puts a
+`git-altium` executable on `PATH` instead.)
+
+## Use
+
+```powershell
+cd path\to\your\altium\repo
+git altium init                # .gitattributes (LFS + diff driver), git lfs install, git config
+git altium diff               # working tree vs index
+git altium diff HEAD~1        # working tree vs a revision
+git altium diff --cached      # staged changes
+git altium diff main..feature -- PMU.PcbDoc
+git altium compare old.PcbDoc new.PcbDoc
+git difftool -t altium -y -- "*.SchDoc" "*.PcbDoc"
+git diff                      # textual summaries of Altium files
+```
+
+Reports are written to `<git-dir>\altium-diff\` (`--out` to change) and opened in your browser
+(`--no-open` or env `GIT_ALTIUM_NO_OPEN=1` to suppress). If nothing visibly or structurally changed (for example
+Altium re-saved a file), it just prints that and does not open the browser.
+
+`git altium init` rewrites `.gitattributes` lines for `*.SchDoc` / `*.PcbDoc` to
+`filter=lfs diff=altium merge=lfs -text` (and converts existing `*.Sch` / `*.Pcb` lines the same way), tracks other binary Altium/STEP files via LFS, and
+configures `diff.altium.textconv` and `difftool.altium.cmd` (`--global` to write user config,
+`--no-lfs` to skip LFS). It does not rewrite history; to move existing files into LFS use
+`git lfs migrate import --include="*.SchDoc,*.PcbDoc" --everything`.
+
+## How the visual diff works
+
+1. Both revisions are parsed and rendered to SVG. For PCBs both files are rendered in one shared
+   coordinate frame (altium-monkey otherwise rebases each file to its own bounding box, which would
+   shift every element when the board grows).
+2. Leaf SVG elements are compared by geometry and style (ids, indices and other renumbered metadata are
+   ignored), producing one SVG with `gad-same` / `gad-add` / `gad-rem` classes. Moved objects appear as
+   removed + added.
+3. A single self-contained HTML page per file embeds the SVG, a small pan/zoom viewer and the object-level
+   change list. Theme (dark/light/auto) is chosen by `GIT_ALTIUM_THEME`.
+
+## Speed
+
+Rendering a big PCB is the expensive part, so nothing is done twice:
+
+* **Rendered boards are cached by content** (`.git/altium-render-cache`, compressed, plus memory), together with the board's
+  coordinate frame. A board that appears in several diffs (A→B, then B→C) is parsed and rendered once.
+* **Finished report pages are cached per file/revision pair** (`.git/altium-diff-cache`), so repeating a diff takes about a
+  second. `GIT_ALTIUM_NO_CACHE=1` bypasses both caches.
+* **`git altium serve`** keeps one warm Python process (imports done, boards in memory) for local clients such as the Altium
+  extension. It listens on 127.0.0.1 only, requires the token in `%LOCALAPPDATA%\GitAltium\worker.json`, and exits when idle for
+  45 minutes or when the process that started it exits. The extension starts it automatically; `worker=off` in its settings
+  disables that.
+* Git start-up is costly on machines with endpoint protection, so a working-tree diff uses `git diff-index`/`diff-files`
+  (no LFS clean filter run over modified boards), looks up the repository paths once, and runs rename detection only when
+  a document was added or deleted. A modified working-tree file is cache-keyed by a hash of its content.
+* Layers whose drawing did not change are not compared element by element.
+* The fork [`altium-monkey-fast`](https://github.com/bhtdy/altium-monkey-fast) removes the renderer's O(layers x primitives)
+  loop (5-8x faster). Clone it next to this repo and install it with `uv pip install -e ..\altium-monkey-fast`; the stock package still works, just slower.
+
+## Limitations
+
+* Supported: `.SchDoc` and `.PcbDoc`, plus legacy Altium `.Sch` / `.Pcb` files (same OLE format; accepted only
+  when the content is recognised, so Eagle/KiCad files that share the extension are skipped). Not yet:
+  libraries, `.PrjPcb`, 3D views or Draftsman files.
+* Rendering fidelity is that of altium-monkey; fonts/rare primitives can differ from Altium.
+* Large PCBs produce multi-megabyte report pages.
+* `altium-monkey` is **AGPL-3.0-or-later**; consider that before distributing a combined work.
+  The renderer is isolated in `git_altium/altium.py`, so another parser can be swapped in.
+
+## Development
+
+```powershell
+.\.venv\Scripts\python -m pytest
+```
+
+Tests build synthetic documents with altium-monkey and exercise a real temporary Git repository with
+Git LFS.

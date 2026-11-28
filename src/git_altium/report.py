@@ -1,0 +1,150 @@
+"""HTML report generation."""
+
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass, field
+from importlib import resources
+from pathlib import Path
+
+from .altium import Change, Rendered, diff_snapshots
+from .svgdiff import SvgDiffStats, diff_svg
+
+MAX_ITEMS_PER_SECTION = 200
+_STATUS = {"A": "added", "D": "deleted", "M": "modified", "R": "renamed", "C": "copied", "T": "type changed"}
+
+
+@dataclass
+class FileReport:
+    label: str
+    status: str
+    page: str = ""
+    changes: list[Change] = field(default_factory=list)
+    stats: SvgDiffStats = field(default_factory=SvgDiffStats)
+    error: str | None = None
+
+    @property
+    def identical(self) -> bool:
+        return not self.error and not self.changes and not (self.stats.added or self.stats.removed)
+
+
+def compose_file_report(label: str, status: str, old: Rendered | None, new: Rendered | None) -> tuple[FileReport, str]:
+    """Diff two renderings and return the report plus the finished viewer page (not yet written anywhere)."""
+    report = FileReport(label, _STATUS.get(status, status))
+    report.changes = diff_snapshots(old.snapshot if old else None, new.snapshot if new else None)
+    svg, report.stats = diff_svg(old.svg if old else None, new.svg if new else None)
+    return report, _render_viewer(report, svg)
+
+
+def write_file_report(report: FileReport, page: str, index: int, out_dir: Path) -> FileReport:
+    report.page = f"file-{index}.html"
+    (out_dir / report.page).write_text(page, encoding="utf-8")
+    return report
+
+
+def build_file_report(
+    label: str, status: str, old: Rendered | None, new: Rendered | None, index: int, out_dir: Path
+) -> FileReport:
+    report, page = compose_file_report(label, status, old, new)
+    return write_file_report(report, page, index, out_dir)
+
+
+def build_error_report(label: str, status: str, error: str, index: int, out_dir: Path) -> FileReport:
+    report = FileReport(label, _STATUS.get(status, status), page=f"file-{index}.html", error=error)
+    body = f"<p style='color:#b71c1c;font:14px sans-serif;padding:16px'>Could not render <b>{html.escape(label)}</b>: {html.escape(error)}</p>"
+    (out_dir / report.page).write_text(f"<!DOCTYPE html><meta charset='utf-8'>{body}<p><a href='index.html'>back</a></p>", encoding="utf-8")
+    return report
+
+
+def _prepare_svg(svg: str) -> str:
+    svg = re.sub(r"^<\?xml[^>]*\?>\s*", "", svg)
+
+    def patch(match: re.Match) -> str:
+        tag = match.group(0)
+        tag = re.sub(r"\s(width|height|id)\s*=\s*\"[^\"]*\"", "", tag)
+        return tag.replace("<svg", '<svg id="drawing" preserveAspectRatio="xMidYMid meet"', 1)
+
+    return re.sub(r"<svg\b[^>]*>", patch, svg, count=1)
+
+
+def _changes_html(changes: list[Change]) -> str:
+    if not changes:
+        return "<h2>Object changes</h2><p class='more'>No object-level differences detected.</p>"
+    out = ["<h2>Object changes</h2>"]
+    sections: dict[str, list[Change]] = {}
+    for c in changes:
+        sections.setdefault(c.section, []).append(c)
+    sign = {"added": "+", "removed": "&minus;", "changed": "~"}
+    for section, items in sections.items():
+        out.append(f"<h2>{html.escape(section)} ({len(items)})</h2><ul>")
+        for c in items[:MAX_ITEMS_PER_SECTION]:
+            out.append(f"<li><span class='badge {c.action}'>{sign[c.action]}</span>{html.escape(c.label)}")
+            for d in c.details:
+                out.append(f"<div class='detail'>{html.escape(d)}</div>")
+            out.append("</li>")
+        if len(items) > MAX_ITEMS_PER_SECTION:
+            out.append(f"<li class='more'>&hellip; and {len(items) - MAX_ITEMS_PER_SECTION} more</li>")
+        out.append("</ul>")
+    return "".join(out)
+
+
+THEME_BOOT = (
+    "(function(){var t=new URLSearchParams(location.search).get('theme')||window.GIT_ALTIUM_THEME||'auto';"
+    "if(t==='auto')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';"
+    "document.documentElement.dataset.theme=t;})();"
+)
+
+
+def _theme_css() -> str:
+    return resources.files("git_altium").joinpath("templates/theme.css").read_text(encoding="utf-8")
+
+
+def _render_viewer(report: FileReport, svg: str) -> str:
+    template = resources.files("git_altium").joinpath("templates/viewer.html").read_text(encoding="utf-8")
+    meta = (
+        f"{html.escape(report.status)} &middot; "
+        f"<b class='add'>+{report.stats.added}</b> <b class='rem'>&minus;{report.stats.removed}</b> drawing elements"
+    )
+    return (
+        template.replace("__TITLE__", html.escape(report.label))
+        .replace("__META__", meta)
+        .replace("__THEME_BOOT__", THEME_BOOT)
+        .replace("__THEME_CSS__", _theme_css())
+        .replace("__CHANGES__", _changes_html(report.changes))
+        .replace("__SVG__", _prepare_svg(svg))
+    )
+
+
+def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path:
+    rows = []
+    for r in reports:
+        if r.error:
+            summary = f"<span style='color:#b71c1c'>{html.escape(r.error)}</span>"
+        elif r.identical:
+            summary = "no visual or object differences"
+        else:
+            added = sum(c.action == "added" for c in r.changes)
+            removed = sum(c.action == "removed" for c in r.changes)
+            changed = sum(c.action == "changed" for c in r.changes)
+            summary = (
+                f"objects: <b style='color:#2e7d32'>+{added}</b> <b style='color:#c62828'>&minus;{removed}</b> "
+                f"<b style='color:#ef6c00'>~{changed}</b> &middot; drawing: +{r.stats.added} &minus;{r.stats.removed}"
+            )
+        rows.append(
+            f"<tr><td><a href='{r.page}'>{html.escape(r.label)}</a></td><td>{html.escape(r.status)}</td><td>{summary}</td></tr>"
+        )
+    body = (
+        "<!DOCTYPE html><meta charset='utf-8'><title>git-altium diff</title>"
+        f"<script src='theme.js'></script><script>{THEME_BOOT}</script>"
+        f"<style>{_theme_css()}"
+        "body{font:14px 'Segoe UI',sans-serif;margin:24px;color:var(--text);background:var(--bg)}table{border-collapse:collapse}"
+        "td,th{padding:6px 14px;border-bottom:1px solid var(--row-line);text-align:left}th{color:var(--muted)}a{color:var(--body-link)}</style>"
+        f"<h1>Altium diff</h1><p>{html.escape(subtitle)}</p>"
+        "<table><tr><th>File</th><th>Status</th><th>Summary</th></tr>" + "".join(rows) + "</table>"
+        if rows
+        else "<!DOCTYPE html><meta charset='utf-8'><p>No Altium schematic or PCB files changed.</p>"
+    )
+    path = out_dir / "index.html"
+    path.write_text(body, encoding="utf-8")
+    return path
