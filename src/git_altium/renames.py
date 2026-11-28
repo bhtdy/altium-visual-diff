@@ -12,6 +12,7 @@ import os
 from pathlib import PurePosixPath
 
 from .altium import candidate_kind, snapshot_bytes
+from .libraries import lib_kind
 from .gitutil import FileChange, git, read_blob, read_worktree
 
 # Sections that look alike in every document (rule defaults, primitive counts) or only encode coordinates (wires)
@@ -29,7 +30,7 @@ def untracked_documents(paths: list[str], cwd: str | os.PathLike | None = None) 
     return [
         FileChange("A", name, None, None, None)
         for name in (f.decode() for f in out.split(b"\0") if f)
-        if candidate_kind(name) is not None
+        if candidate_kind(name) is not None or lib_kind(name) is not None
     ]
 
 
@@ -115,7 +116,7 @@ def pair_renames(
     scored: list[tuple[float, FileChange, FileChange]] = []
     for d in deleted:
         for a in added:
-            if d.path == a.path or candidate_kind(d.path) != candidate_kind(a.path):
+            if d.path == a.path or candidate_kind(d.path) is None or candidate_kind(d.path) != candidate_kind(a.path):
                 continue
             name = _name_similarity(d.path, a.path)
             same = _same_dir(d.path, a.path)

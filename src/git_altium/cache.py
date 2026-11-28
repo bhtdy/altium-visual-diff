@@ -27,7 +27,7 @@ MAX_ENTRIES = 200
 def tool_fingerprint() -> str:
     h = hashlib.sha1()
     package = resources.files("git_altium")
-    for name in ("altium.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/theme.css"):
+    for name in ("altium.py", "libraries.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/theme.css"):
         try:
             h.update(package.joinpath(name).read_bytes())
         except OSError:

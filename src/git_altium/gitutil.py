@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .altium import candidate_kind
+from .libraries import lib_kind
 
 LFS_MAGIC = b"version https://git-lfs.github.com/spec/v1"
 ZERO_SHA = re.compile(r"^0+$")
@@ -139,7 +140,7 @@ def changed_files(diff_args: list[str], cwd: str | os.PathLike | None = None) ->
         else:
             old_path, path = None, fields[i + 1].decode()
             i += 2
-        if candidate_kind(path) is None:
+        if candidate_kind(path) is None and lib_kind(path) is None:
             continue
         changes.append(
             FileChange(

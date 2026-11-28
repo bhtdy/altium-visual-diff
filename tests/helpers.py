@@ -6,13 +6,49 @@ from pathlib import Path
 
 from altium_monkey import (
     AltiumPcbDoc,
+    AltiumPcbLib,
     AltiumSchDoc,
+    AltiumSchLib,
     SchPointMils,
     SchRectMils,
     make_sch_net_label,
     make_sch_note,
+    make_sch_pin,
     make_sch_wire,
+    Rotation90,
 )
+
+
+def make_pcblib(path: Path, *, extend_from: Path | None = None) -> Path:
+    """A footprint library; with `extend_from`, that library plus an extra pad and footprint (same ids everywhere else)."""
+    if extend_from is None:
+        lib = AltiumPcbLib()
+        fp = lib.add_footprint("R0603")
+        fp.add_pad(designator="1", position_mils=(-30, 0), width_mils=30, height_mils=35)
+        fp.add_pad(designator="2", position_mils=(30, 0), width_mils=30, height_mils=35)
+        fp.add_track((-40, 30), (40, 30), width_mils=6)
+        lib.add_footprint("SOT23").add_pad(designator="1", position_mils=(-40, -30), width_mils=25, height_mils=20)
+    else:
+        lib = AltiumPcbLib(str(extend_from))
+        next(f for f in lib.footprints if f.name == "R0603").pads[0].top_width += 100000  # 10 mil wider
+        lib.add_footprint("C0402").add_pad(designator="1", position_mils=(0, 0), width_mils=20, height_mils=20)
+    lib.save(str(path))
+    return path
+
+
+def make_schlib(path: Path, *, extend_from: Path | None = None) -> Path:
+    if extend_from is None:
+        lib = AltiumSchLib()
+        res = lib.add_symbol("RES")
+        res.add_object(make_sch_pin(designator="1", name="A", location_mils=SchPointMils(0, 0)))
+        res.add_object(make_sch_pin(designator="2", name="B", location_mils=SchPointMils(600, 0), orientation=Rotation90.DEG_180))
+        lib.add_symbol("CAP").add_object(make_sch_pin(designator="1", name="P", location_mils=SchPointMils(0, 0)))
+    else:
+        lib = AltiumSchLib(str(extend_from))
+        next(s for s in lib.symbols if s.name == "RES").add_object(make_sch_pin(designator="3", name="C", location_mils=SchPointMils(300, 300)))
+        lib.add_symbol("LED").add_object(make_sch_pin(designator="1", name="K", location_mils=SchPointMils(0, 0)))
+    lib.save(str(path))
+    return path
 
 
 def make_pcb(path: Path, *, variant: int = 1) -> Path:

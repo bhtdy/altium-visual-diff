@@ -166,3 +166,23 @@ def test_cheap_diff_command_only_for_worktree_forms():
     assert c(['--cached']) == ['diff-index', '--cached', 'HEAD']
     assert c(['A', 'B']) is None and c(['A..B']) is None and c(['-w']) is None
 
+
+
+def test_libraries_get_the_diff_driver_and_are_diffed_per_component(repo):
+    from helpers import make_pcblib
+
+    assert "*.PcbLib filter=lfs diff=altium merge=lfs -text" in (repo / ".gitattributes").read_text()
+    run("git", "add", ".", cwd=repo)
+    run("git", "commit", "-qm", "v2", cwd=repo)
+    base = make_pcblib(repo / "parts.PcbLib")
+    run("git", "add", ".", cwd=repo)
+    run("git", "commit", "-qm", "lib", cwd=repo)
+    make_pcblib(repo / "parts.PcbLib", extend_from=base)
+
+    text = run("git", "diff", "HEAD", "--", "parts.PcbLib", cwd=repo).stdout
+    assert "version https://git-lfs" not in text and "C0402" in text
+
+    out_dir = repo / "report"
+    assert cli.main(["diff", "--no-open", "--out", str(out_dir), "HEAD"]) == 0
+    index = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert "parts.PcbLib" in index and "C0402" in index and "R0603" in index and "SOT23" not in index

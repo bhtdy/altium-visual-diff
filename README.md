@@ -17,6 +17,11 @@ A Git extension for Altium Designer projects that works with **Git LFS** and giv
   and an added document of the same kind are paired as a rename when they contain mostly the same components and nets
   (moving/renaming a file, across commits, or an unstaged rename in the working tree) and shown as `old -> new`.
 * **Readable `git diff` output** for binary Altium files (text summary via a `textconv` driver).
+* **Libraries** (`.PcbLib`, `.SchLib`): a library is never one big diff. The tool finds the footprints/symbols whose stored
+  streams changed (from the raw OLE file, so it works on any library) and gives each its own visual diff page, with pad/pin
+  and parameter changes listed. Changes that no drawing shows (3D models, stored properties) appear as text lines.
+  `git diff` on a library prints the lossless text form of the whole library (`git_altium/libtext`, derived from the
+  altium-text tool), including every field of pads, tracks, pins and so on.
 * **Git LFS aware**: blobs that are LFS pointers are transparently resolved (local LFS store first,
   then `git lfs smudge` to fetch), for both sides of every diff.
 
@@ -99,8 +104,11 @@ Rendering a big PCB is the expensive part, so nothing is done twice:
 ## Limitations
 
 * Supported: `.SchDoc` and `.PcbDoc`, plus legacy Altium `.Sch` / `.Pcb` files (same OLE format; accepted only
-  when the content is recognised, so Eagle/KiCad files that share the extension are skipped). Not yet:
-  libraries, `.PrjPcb`, 3D views or Draftsman files.
+  when the content is recognised, so Eagle/KiCad files that share the extension are skipped), and `.SchLib` /
+  `.PcbLib` libraries (see above). Not yet: `.IntLib`, `.PrjPcb`, 3D views or Draftsman files.
+* Libraries: footprints are drawn for any PcbLib altium-monkey can read (its size limits are raised); several real
+  SchLibs are rejected by altium-monkey (very many streams, unusual section keys). Those components are shown as a
+  text diff instead of a drawing. A library with more than 300 changed components lists the first 300.
 * Rendering fidelity is that of altium-monkey; fonts/rare primitives can differ from Altium.
 * Large PCBs produce multi-megabyte report pages.
 * `altium-monkey` is **AGPL-3.0-or-later**; consider that before distributing a combined work.

@@ -15,13 +15,14 @@ from pathlib import Path
 from . import __version__
 from .altium import NotAltiumError, candidate_kind, dump_snapshot, render_pair, snapshot_bytes
 from .gitutil import GitError, changed_files, config_set, git, git_dir, read_sides, repo_root, resolve_lfs
+from .libraries import HEADER, MAX_PARTS, PartName, changed_parts, lib_kind, library_text, render_part_pair, with_text_snapshots
 from .report import FileReport, build_error_report, compose_file_report, write_file_report, write_index
 from .cache import ReportCache, content_id, make_key
 from .rendercache import RenderStore
 from .renames import pair_renames, untracked_documents
 
-LFS_DIFF_PATTERNS = ["*.SchDoc", "*.PcbDoc"]  # handled by git-altium's diff driver
-LFS_PLAIN_PATTERNS = ["*.SchLib", "*.PcbLib", "*.IntLib", "*.PcbDwf", "*.step", "*.stp"]
+LFS_DIFF_PATTERNS = ["*.SchDoc", "*.PcbDoc", "*.SchLib", "*.PcbLib"]  # handled by git-altium's diff driver
+LFS_PLAIN_PATTERNS = ["*.IntLib", "*.PcbDwf", "*.step", "*.stp"]
 NULL_FILES = {"/dev/null", "nul", "NUL"}
 
 
@@ -71,12 +72,12 @@ def cmd_init(args: argparse.Namespace) -> int:
             desired[pattern] = "filter=lfs diff=lfs merge=lfs -text"
     for pattern in args.lfs_pattern or []:
         desired[pattern] = "filter=lfs diff=lfs merge=lfs -text"
-    # Legacy Altium schematic/PCB extensions already routed through LFS get the Altium diff driver too.
+    # Legacy Altium extensions, and library patterns spelled differently (*.schlib), already routed through LFS get the Altium diff driver too.
     attributes = root / ".gitattributes"
     existing = attributes.read_text(encoding="utf-8").splitlines() if attributes.exists() else []
     for line in existing:
         parts = line.split()
-        if parts and parts[0].lower() in ("*.sch", "*.pcb"):
+        if parts and parts[0].lower() in ("*.sch", "*.pcb", "*.schlib", "*.pcblib"):
             desired[parts[0]] = (
                 "filter=lfs diff=altium merge=lfs -text" if "filter=lfs" in parts else "diff=altium -merge -text"
             )
@@ -151,19 +152,52 @@ def _render_store(cache_root: Path | None) -> RenderStore | None:
     return _STORES[key]
 
 
+def _expand_libraries(entries):
+    """Replace each changed library by one entry per changed footprint/symbol (a diff of a whole library is unreadable)."""
+    for entry in entries:
+        label, status, name, loader, *rest = entry
+        if lib_kind(name) is None:
+            yield entry
+            continue
+        try:
+            old, new = loader()
+            parts = changed_parts(old, new)
+        except Exception as exc:
+            print(f"[{label}] error: {exc}", file=sys.stderr)
+            yield (label, status, name, _raise(exc))
+            continue
+        if not parts:
+            print(f"[{label}] no component changed", file=sys.stderr)
+            continue
+        if len(parts) > MAX_PARTS:
+            print(f"[{label}] {len(parts)} components changed; showing the first {MAX_PARTS}", file=sys.stderr)
+        ids = (content_id(old), content_id(new))
+        for part, part_status in parts[:MAX_PARTS]:
+            shown = "library header" if part == HEADER else part
+            yield (f"{label} \u203a {shown}", part_status, PartName(name, part), (lambda o=old, n=new: (o, n)), ids)
+
+
+def _raise(exc: Exception):
+    def loader():
+        raise exc
+
+    return loader
+
+
 def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: Path | None = None) -> int:
     """entries: iterable of (label, status, name, loader[, identity]).
 
     loader() -> (old_bytes|None, new_bytes|None). identity is an optional (old_id, new_id) pair (git blob ids) that lets a
-    cached page be reused without reading the documents at all.
+    cached page be reused without reading the documents at all. Libraries are expanded into one entry per changed component.
     """
     _prepare_out_dir(out_dir)
     _write_theme(out_dir)
     cache = ReportCache.open(cache_root)
     store = _render_store(cache_root)
     reports: list[FileReport] = []
-    for i, (label, status, name, loader, *rest) in enumerate(entries, 1):
+    for i, (label, status, name, loader, *rest) in enumerate(_expand_libraries(entries), 1):
         print(f"[{i}] {label} ...", file=sys.stderr, flush=True)
+        part = getattr(name, "part", None)
         try:
             key = make_key(label, status, name, *rest[0]) if cache and rest and rest[0] else None
             hit = cache.load(key) if key else None
@@ -176,10 +210,20 @@ def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: 
                 print("    cached", file=sys.stderr, flush=True)
                 report, page = hit
             else:
-                old, new = render_pair(old_bytes, new_bytes, name, store)
+                if part is not None:
+                    old, new = render_part_pair(old_bytes, new_bytes, str(name), part, store)
+                else:
+                    old, new = render_pair(old_bytes, new_bytes, name, store)
                 report, page = compose_file_report(label, status, old, new)
+                if part is not None and report.identical:
+                    # Nothing drawn or listed differs; look at the stored bytes (3D models, properties no drawing shows)
+                    old, new = with_text_snapshots((old, new), old_bytes, new_bytes, part)
+                    report, page = compose_file_report(label, status, old, new)
                 if cache and key:
                     cache.store(key, report, page)
+            if part is not None and report.identical:
+                print("    only metadata differs, not shown", file=sys.stderr)
+                continue
             reports.append(write_file_report(report, page, len(reports) + 1, out_dir))
         except NotAltiumError as exc:
             print(f"    skipped: {exc}", file=sys.stderr)
@@ -285,7 +329,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 def cmd_difftool(args: argparse.Namespace) -> int:
     shown = args.merged or args.remote
-    if candidate_kind(shown) is None and candidate_kind(args.remote) is None and candidate_kind(args.local) is None:
+    if candidate_kind(shown) is None and candidate_kind(args.remote) is None and candidate_kind(args.local) is None and not any(
+        lib_kind(p) for p in (shown, args.remote, args.local)
+    ):
         print(f"git-altium: skipping non-Altium file {shown}", file=sys.stderr)
         return 0
     old, new = _read_side(args.local), _read_side(args.remote)
@@ -306,7 +352,7 @@ def cmd_textconv(args: argparse.Namespace) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     data = resolve_lfs(Path(args.file).read_bytes(), cwd=os.getcwd())
     try:
-        text = dump_snapshot(snapshot_bytes(data, args.file))
+        text = library_text(data, args.file) if lib_kind(args.file) else dump_snapshot(snapshot_bytes(data, args.file))
     except NotAltiumError:
         # Same extension, different tool (e.g. Eagle .sch): show the file unchanged.
         sys.stdout.flush()
