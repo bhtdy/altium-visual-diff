@@ -19,6 +19,7 @@ from .libraries import HEADER, MAX_PARTS, PartName, changed_parts, lib_kind, lib
 from .report import FileReport, build_error_report, compose_file_report, write_file_report, write_index
 from .cache import ReportCache, content_id, make_key
 from .rendercache import RenderStore
+from .textdocs import normalized_text, text_kind
 from . import svnutil
 from .renames import pair_renames, untracked_documents
 
@@ -233,7 +234,7 @@ def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: 
             reports.append(build_error_report(label, status, str(exc), len(reports) + 1, out_dir))
     index = write_index(reports, out_dir, subtitle)
     if not reports:
-        print("No Altium schematic or PCB files changed.")
+        print("No Altium documents changed.")
         return 0
     if all(r.identical for r in reports):
         for r in reports:
@@ -315,6 +316,11 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
 
 def _document_text(data: bytes, name: str) -> list[str]:
+    if text_kind(name):
+        try:
+            return normalized_text(data, name)
+        except NotAltiumError:
+            return []
     try:
         text = library_text(data, name) if lib_kind(name) else dump_snapshot(snapshot_bytes(data, name))
     except NotAltiumError:

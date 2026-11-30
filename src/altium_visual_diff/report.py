@@ -9,6 +9,7 @@ from importlib import resources
 from pathlib import Path
 
 from .altium import Change, Rendered, diff_snapshots
+from .textdocs import KINDS as TEXT_KINDS, unified_diff
 from .svgdiff import SvgDiffStats, diff_svg
 
 MAX_ITEMS_PER_SECTION = 200
@@ -33,6 +34,8 @@ def compose_file_report(label: str, status: str, old: Rendered | None, new: Rend
     """Diff two renderings and return the report plus the finished viewer page (not yet written anywhere)."""
     report = FileReport(label, _STATUS.get(status, status))
     report.changes = diff_snapshots(old.snapshot if old else None, new.snapshot if new else None)
+    if (new or old) is not None and (new or old).kind in TEXT_KINDS:
+        return report, _render_text_viewer(report, old.text if old else (), new.text if new else ())
     svg, report.stats = diff_svg(old.svg if old else None, new.svg if new else None)
     return report, _render_viewer(report, svg)
 
@@ -116,6 +119,35 @@ def _render_viewer(report: FileReport, svg: str) -> str:
     )
 
 
+def _text_diff_html(old: tuple[str, ...], new: tuple[str, ...]) -> str:
+    lines = unified_diff(old, new)
+    if not lines:
+        return "<p class='more'>The text is identical.</p>"
+    rows = []
+    for marker, text in lines:
+        css = {"+": "tadd", "-": "trem", "@": "thunk"}.get(marker, "tctx")
+        shown = text if marker == "@" else f"{marker} {text}"
+        rows.append(f"<div class='{css}'>{html.escape(shown) or '&nbsp;'}</div>")
+    return "".join(rows)
+
+
+def _render_text_viewer(report: FileReport, old: tuple[str, ...], new: tuple[str, ...]) -> str:
+    template = resources.files("altium_visual_diff").joinpath("templates/textdiff.html").read_text(encoding="utf-8")
+    counts = {a: sum(c.action == a for c in report.changes) for a in ("added", "removed", "changed")}
+    meta = (
+        f"{html.escape(report.status)} &middot; <b class='add'>+{counts['added']}</b> <b class='rem'>&minus;{counts['removed']}</b> "
+        f"<b class='chg'>~{counts['changed']}</b> items"
+    )
+    return (
+        template.replace("__TITLE__", html.escape(report.label))
+        .replace("__META__", meta)
+        .replace("__THEME_BOOT__", THEME_BOOT)
+        .replace("__THEME_CSS__", _theme_css())
+        .replace("__CHANGES__", _changes_html(report.changes))
+        .replace("__TEXT__", _text_diff_html(old, new))
+    )
+
+
 def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path:
     rows = []
     for r in reports:
@@ -129,7 +161,8 @@ def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path
             changed = sum(c.action == "changed" for c in r.changes)
             summary = (
                 f"objects: <b style='color:#2e7d32'>+{added}</b> <b style='color:#c62828'>&minus;{removed}</b> "
-                f"<b style='color:#ef6c00'>~{changed}</b> &middot; drawing: +{r.stats.added} &minus;{r.stats.removed}"
+                f"<b style='color:#ef6c00'>~{changed}</b>"
+                + (f" &middot; drawing: +{r.stats.added} &minus;{r.stats.removed}" if r.stats.added or r.stats.removed else "")
             )
         rows.append(
             f"<tr><td><a href='{r.page}'>{html.escape(r.label)}</a></td><td>{html.escape(r.status)}</td><td>{summary}</td></tr>"
@@ -143,7 +176,7 @@ def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path
         f"<h1>Altium diff</h1><p>{html.escape(subtitle)}</p>"
         "<table><tr><th>File</th><th>Status</th><th>Summary</th></tr>" + "".join(rows) + "</table>"
         if rows
-        else "<!DOCTYPE html><meta charset='utf-8'><p>No Altium schematic or PCB files changed.</p>"
+        else "<!DOCTYPE html><meta charset='utf-8'><p>No Altium documents changed.</p>"
     )
     path = out_dir / "index.html"
     path.write_text(body, encoding="utf-8")

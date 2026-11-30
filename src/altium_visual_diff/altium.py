@@ -13,7 +13,7 @@ from .rendercache import content_id
 
 SCH = "schematic"
 PCB = "pcb"
-_KINDS = {".schdoc": SCH, ".pcbdoc": PCB}
+_KINDS = {".schdoc": SCH, ".pcbdoc": PCB, ".schdot": SCH, ".pcbdot": PCB}
 # Older Altium versions saved the same OLE format as .Sch/.Pcb, but those extensions are shared with
 # other EDA tools, so they are only accepted after the content has been sniffed.
 _LEGACY_KINDS = {".sch": SCH, ".pcb": PCB}
@@ -52,6 +52,7 @@ class Rendered:
     kind: str
     svg: str
     snapshot: Snapshot
+    text: tuple[str, ...] = ()  # text documents: the lines shown as a unified diff (there is no drawing)
 
 
 def _entry(label: str, **props) -> dict:
@@ -374,6 +375,10 @@ def render_pair(old: bytes | None, new: bytes | None, name: str, store=None) -> 
     With a ``store`` (see rendercache.RenderStore) each side is looked up by content first, so a document that already appeared
     in an earlier diff is neither parsed nor rendered again.
     """
+    from .textdocs import render_pair as render_text_pair, text_kind
+
+    if text_kind(name):
+        return render_text_pair(old, new, name)
     kind = _kind_of(new if new is not None else old, name)
     sides = [("old", old), ("new", new)]
     ids = {stem: (content_id(data) if data is not None else None) for stem, data in sides}

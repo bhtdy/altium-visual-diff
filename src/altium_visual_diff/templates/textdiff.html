@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<script src="theme.js"></script>
+<script>__THEME_BOOT__</script>
+<style>
+__THEME_CSS__
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); }
+  body { display: flex; flex-direction: column; }
+  header { padding: 6px 12px; background: var(--header); color: var(--header-text); display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header a { color: var(--link); }
+  .meta { color: var(--header-muted); }
+  .meta b.add { color: #66bb6a; } .meta b.rem { color: #ef5350; } .meta b.chg { color: #ffa726; }
+  button { font: inherit; padding: 1px 8px; border: 1px solid var(--btn-border); background: var(--btn); color: var(--text); border-radius: 3px; cursor: pointer; }
+  button:hover { background: var(--btn-hover); }
+  main { flex: 1; display: flex; min-height: 0; }
+  aside { width: 46%; min-width: 320px; overflow-y: auto; border-right: 1px solid var(--border); padding: 8px 12px; background: var(--panel); }
+  aside h2 { font-size: 13px; margin: 12px 0 4px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  aside ul { list-style: none; margin: 0; padding: 0; }
+  aside li { padding: 2px 0; }
+  .badge { display: inline-block; min-width: 18px; text-align: center; border-radius: 3px; font-size: 11px; font-weight: 700; color: #fff; padding: 0 4px; margin-right: 4px; }
+  .badge.added { background: #43a047; } .badge.removed { background: #e53935; } .badge.changed { background: #fb8c00; }
+  .detail { margin-left: 24px; color: var(--muted); font-size: 12px; word-break: break-word; }
+  .more { color: var(--faint); font-style: italic; }
+  #text { flex: 1; min-width: 0; overflow: auto; padding: 8px 0; font: 12px/1.5 Consolas, "Cascadia Mono", monospace; background: var(--canvas); }
+  #text h2 { font: 600 13px "Segoe UI", sans-serif; margin: 0 12px 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  #text div { white-space: pre-wrap; word-break: break-all; padding: 0 12px; }
+  .tadd { background: rgba(0, 166, 60, .18); } .trem { background: rgba(229, 23, 63, .18); }
+  .thunk { color: var(--faint); background: var(--bar); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>__TITLE__</h1>
+  <span class="meta">__META__</span>
+  <a href="index.html">&larr; all files</a>
+  <span style="margin-left:auto"><button id="themeBtn" title="Switch between the dark and light theme">Dark / light</button></span>
+</header>
+<main>
+  <aside>__CHANGES__</aside>
+  <div id="text"><h2>Text</h2>__TEXT__</div>
+</main>
+<script>
+document.getElementById('themeBtn').onclick = function () {
+  var root = document.documentElement;
+  var dark = root.dataset.theme !== 'dark';
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.canvas = dark ? 'dark' : 'light';
+};
+</script>
+</body>
+</html>

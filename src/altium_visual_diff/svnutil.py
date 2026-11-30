@@ -19,6 +19,7 @@ from pathlib import Path
 from .altium import candidate_kind
 from .gitutil import FileChange
 from .libraries import lib_kind
+from .textdocs import text_kind
 
 PREFIX = "svn:"
 KEYWORDS = {"HEAD", "BASE", "COMMITTED", "PREV"}
@@ -233,7 +234,7 @@ def changed_files(revs: list[str], paths: list[str] | None = None, cwd: str | os
             continue
         letter = _ITEMS.get(node.get("item", ""))
         rel = _relative(node.text or "", root, url)
-        if letter and rel is not None and (candidate_kind(rel) is not None or lib_kind(rel) is not None):
+        if letter and rel is not None and (candidate_kind(rel) is not None or lib_kind(rel) is not None or text_kind(rel) is not None):
             found.append((letter, rel))
 
     uuid = wc_uuid(root)

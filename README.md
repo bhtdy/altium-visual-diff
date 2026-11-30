@@ -15,6 +15,12 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   and "Layer colours in Diff mode" tints unchanged geometry with its layer colour instead of grey.
 * **Object-level change lists** next to the drawing: components added/removed/moved/re-parametrised,
   net labels, ports, wires, PCB nets (track length, vias, pads), design rules.
+* **Project files, output jobs, BOMs and library packages** (`.PrjPcb`, `.OutJob`, `.BomDoc`, `.LibPkg`, `.PrjPcbStructure`,
+  `.DsnWrk`, `.PrjScr`, ...): these are text, but line diffs are noisy (inserting a sheet renumbers every `[DocumentN]` section). They are
+  parsed into items with a stable identity instead: documents by path, parameters and variants by name, output job outputs and media by
+  name, BOM components by unique id with their parameters split out, part choices by supplier and part number, BOM columns with their
+  widths. The page lists what was added, removed or changed with old and new values, next to the text diff. Values that are rewritten on
+  every save (the BOM date and file name) are ignored. Git already detects renames of these files, so they are not paired by content.
 * **Rename tracking**: Altium files are compressed binaries (and LFS pointers), so git rarely detects renames. A deleted
   and an added document of the same kind are paired as a rename when they contain mostly the same components and nets
   (moving/renaming a file, across commits, or an unstaged rename in the working tree) and shown as `old -> new`.
@@ -125,7 +131,7 @@ Rendering a big PCB is the expensive part, so nothing is done twice:
 
 * Supported: `.SchDoc` and `.PcbDoc`, plus legacy Altium `.Sch` / `.Pcb` files (same OLE format; accepted only
   when the content is recognised, so Eagle/KiCad files that share the extension are skipped), and `.SchLib` /
-  `.PcbLib` libraries (see above). Not supported: `.IntLib`, `.PrjPcb`, 3D views or Draftsman files.
+  `.PcbLib` libraries (see above). Schematic and PCB templates (`.SchDot`, `.PcbDot`) are treated like documents. Not supported: `.IntLib`, `.PcbDwf`, `.Harness`, 3D views or Draftsman files.
 * Libraries: footprints are drawn for any PcbLib altium-monkey can read (its size limits are raised); several real
   SchLibs are rejected by altium-monkey (very many streams, unusual section keys). Those components are shown as a
   text diff instead of a drawing. A library with more than 300 changed components lists the first 300.
