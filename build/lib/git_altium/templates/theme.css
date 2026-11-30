@@ -1,0 +1,17 @@
+/* Shared by the viewer and the index page. [data-theme] is set by the bootstrap script from ?theme=, the settings.ini theme and the OS. */
+:root {
+  --bg: #fafafa; --panel: #fff; --bar: #eceff1; --text: #222; --muted: #546e7a; --faint: #78909c; --border: #cfd8dc;
+  --btn: #fff; --btn-border: #90a4ae; --btn-hover: #e3f2fd; --accent: #1976d2; --accent-text: #fff;
+  --header: #263238; --header-text: #eceff1; --header-muted: #b0bec5; --link: #90caf9; --body-link: #1565c0;
+  --canvas: #fff; --stage: #fafafa; --swatch-border: rgba(0,0,0,.35); --row-line: #ddd;
+}
+:root[data-theme="dark"] {
+  --bg: #2b2b2b; --panel: #383838; --bar: #404040; --text: #dcdcdc; --muted: #a8a8a8; --faint: #8c8c8c; --border: #262626;
+  --btn: #4b4b4b; --btn-border: #666; --btn-hover: #5b5b5b; --accent: #3d7ab5; --accent-text: #fff;
+  --header: #4a4a4a; --header-text: #eee; --header-muted: #b8b8b8; --link: #8ab4e8; --body-link: #8ab4e8;
+  --canvas: #1e1e1e; --stage: #262626; --swatch-border: rgba(255,255,255,.35); --row-line: #4a4a4a;
+}
+:root[data-canvas="light"] { --canvas: #fff; --stage: #fafafa; }
+:root[data-canvas="dark"] { --canvas: #1e1e1e; --stage: #262626; }
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

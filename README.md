@@ -73,6 +73,23 @@ configures `diff.altium.textconv` and `difftool.altium.cmd` (`--global` to write
 `--no-lfs` to skip LFS). It does not rewrite history; to move existing files into LFS use
 `git lfs migrate import --include="*.SchDoc,*.PcbDoc" --everything`.
 
+## Subversion
+
+Inside a Subversion working copy the same commands work against SVN (the nearest `.git` or `.svn` folder decides; `GIT_ALTIUM_VCS=git|svn`
+forces one). It needs a Subversion command line client (`svn.exe` on `PATH`, in a TortoiseSVN/SlikSVN/VisualSVN folder, or `GIT_ALTIUM_SVN`).
+
+```powershell
+cd path\to\working\copy
+python -m git_altium diff                 # local changes against the pristine copy (BASE)
+python -m git_altium diff 120             # revision 120 against the working copy (also r120, HEAD, BASE, PREV, {2026-01-01})
+python -m git_altium diff 120 130 -- board.PcbDoc   # between two revisions (120:130 and 120..130 work too)
+python -m git_altium textdiff 120 130 -- sheet.SchDoc   # readable text form of the changes
+python -m git_altium svn-init --auto-props   # svn:needs-lock on Altium files, and on new ones added with `svn add`
+```
+
+Content is read with `svn cat`, so the report and render caches, rename pairing (a moved document is a delete plus an add for
+`svn diff`) and the per-component library diffs work as for Git. Reports and caches live in `%LOCALAPPDATA%\GitAltium\svn\<working copy>`.
+Subversion has no LFS and no staging area (`--cached` is rejected); unversioned files are not compared.
 ## How the diff works
 
 1. Both revisions are parsed and rendered to SVG. For PCBs both files are rendered in one shared
