@@ -1,7 +1,7 @@
 # altium-visual-diff
 
 Command line tool and Python library behind the `git altium` command. It is the diff engine for the
-[altium-git-extension](https://github.com/bhtdy/altium-git-extension) Altium Designer plug-in, but works on its own.
+[altium-vcs-extension](https://github.com/bhtdy/altium-vcs-extension) Altium Designer plug-in, but works on its own.
 
 A Git extension for Altium Designer projects that works with **Git LFS** and gives you:
 
