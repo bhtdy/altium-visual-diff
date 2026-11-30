@@ -1,7 +1,7 @@
-"""Long-lived worker: `git altium serve`.
+"""Long-lived worker: `altium-visual-diff serve`.
 
 Starting Python and importing altium-monkey costs about a second per diff, and every process forgets the boards it just parsed and
-rendered. The worker keeps one warm interpreter (and the in-memory render cache) and runs ordinary `git altium ...` command lines
+rendered. The worker keeps one warm interpreter (and the in-memory render cache) and runs ordinary `altium-visual-diff ...` command lines
 for local clients such as the Altium extension. It listens on 127.0.0.1 only, every request needs the token written to
 worker.json, and it exits on its own when idle or when the process that started it is gone.
 """
@@ -22,12 +22,12 @@ from pathlib import Path
 
 from . import __version__
 
-ALLOWED_ENV = {"GIT_ALTIUM_THEME", "GIT_ALTIUM_NO_OPEN", "GIT_ALTIUM_NO_CACHE", "PYTHONIOENCODING", "GIT_TERMINAL_PROMPT"}
+ALLOWED_ENV = {"ALTIUM_VCS_THEME", "ALTIUM_VCS_NO_OPEN", "ALTIUM_VCS_NO_CACHE", "PYTHONIOENCODING", "GIT_TERMINAL_PROMPT"}
 
 
 def state_file() -> Path:
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
-    return Path(base) / "GitAltium" / "worker.json"
+    return Path(base) / "AltiumVcs" / "worker.json"
 
 
 def _process_alive(pid: int) -> bool:
@@ -90,7 +90,7 @@ class Runner:
 
 
 def serve(idle_minutes: float = 45.0, parent_pid: int = 0) -> int:
-    # Started through the `git altium` alias, git leaves its own repository variables in the environment; requests must
+    # Started through a `git altium` alias, git leaves its own repository variables in the environment; requests must
     # not inherit them (each request names its working directory).
     for name in ("GIT_PREFIX", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
         os.environ.pop(name, None)

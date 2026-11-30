@@ -1,9 +1,9 @@
 # altium-visual-diff
 
-Command line tool and Python library behind the `git altium` command. It is the diff engine for the
+Command line tool and Python library (`altium-visual-diff`) for diffing Altium Designer files under Git or Subversion. It is the diff engine for the
 [altium-vcs-extension](https://github.com/bhtdy/altium-vcs-extension) Altium Designer plug-in, but works on its own.
 
-A Git extension for Altium Designer projects that works with **Git LFS** and gives you:
+Works with **Git** (including Git LFS) and **Subversion**, and gives you:
 
 * **Diffs** of schematics (`.SchDoc`) and PCBs (`.PcbDoc`) in your browser:
   removed geometry in red, added in green, unchanged in grey. Switch between *Diff / Old / New*,
@@ -22,13 +22,13 @@ A Git extension for Altium Designer projects that works with **Git LFS** and giv
 * **Libraries** (`.PcbLib`, `.SchLib`): a library is never one big diff. The tool finds the footprints/symbols whose stored
   streams changed (from the raw OLE file, so it works on any library) and gives each its own diff page, with pad/pin
   and parameter changes listed. Changes that no drawing shows (3D models, stored properties) appear as text lines.
-  `git diff` on a library prints the lossless text form of the whole library (`git_altium/libtext`, derived from the
+  `git diff` on a library prints the lossless text form of the whole library (`altium_visual_diff/libtext`, derived from the
   altium-text tool), including every field of pads, tracks, pins and so on.
 * **Git LFS aware**: blobs that are LFS pointers are transparently resolved (local LFS store first,
   then `git lfs smudge` to fetch), for both sides of every diff.
 
 Parsing and rendering is done by [altium-monkey](https://github.com/wavenumber-eng/altium_monkey)
-(no Altium installation required). git-altium adds the Git/LFS plumbing, an element-level SVG diff
+(no Altium installation required). altium-visual-diff adds the Git/LFS/SVN plumbing, an element-level SVG diff
 and the viewer. Alternatives evaluated: `vadmium/python-altium` (SchDoc only), `SunboX/altium-toolkit`
 (JS), `issus/AltiumSharp` (libraries only), `akiselev/altium-cli` (Rust).
 
@@ -41,15 +41,16 @@ git clone https://github.com/bhtdy/altium-visual-diff
 cd altium-visual-diff
 python -m venv .venv
 .\.venv\Scripts\pip install -e .[dev]
-.\.venv\Scripts\python -m git_altium register
+.\.venv\Scripts\python -m altium_visual_diff register
 ```
 
 Nothing needs to be on `PATH`. `register` (run once per machine, no repo needed) adds a global git alias
-`alias.altium` that points at this virtualenv's Python, so `git altium <command>` works in every repository
-from any directory. Re-run it if you move or recreate the venv. (If you prefer, `pipx install -e .` puts a
-`git-altium` executable on `PATH` instead.)
+`alias.altium` that points at this virtualenv's Python, so `git altium <command>` works in every Git repository
+from any directory. Re-run it if you move or recreate the venv. Subversion has no alias mechanism: use
+`python -m altium_visual_diff <command>` (or `pipx install -e .`, which puts an `altium-visual-diff` executable on `PATH`;
+every `git altium <command>` below is also `altium-visual-diff <command>`).
 
-## Use
+## Git usage
 
 ```powershell
 cd path\to\your\altium\repo
@@ -64,7 +65,7 @@ git diff                      # textual summaries of Altium files
 ```
 
 Reports are written to `<git-dir>\altium-diff\` (`--out` to change) and opened in your browser
-(`--no-open` or env `GIT_ALTIUM_NO_OPEN=1` to suppress). If nothing visibly or structurally changed (for example
+(`--no-open` or env `ALTIUM_VCS_NO_OPEN=1` to suppress). If nothing visibly or structurally changed (for example
 Altium re-saved a file), it just prints that and does not open the browser.
 
 `git altium init` rewrites `.gitattributes` lines for `*.SchDoc` / `*.PcbDoc` to
@@ -75,20 +76,20 @@ configures `diff.altium.textconv` and `difftool.altium.cmd` (`--global` to write
 
 ## Subversion
 
-Inside a Subversion working copy the same commands work against SVN (the nearest `.git` or `.svn` folder decides; `GIT_ALTIUM_VCS=git|svn`
-forces one). It needs a Subversion command line client (`svn.exe` on `PATH`, in a TortoiseSVN/SlikSVN/VisualSVN folder, or `GIT_ALTIUM_SVN`).
+Inside a Subversion working copy the same commands work against SVN (the nearest `.git` or `.svn` folder decides; `ALTIUM_VCS_TYPE=git|svn`
+forces one). It needs a Subversion command line client (`svn.exe` on `PATH`, in a TortoiseSVN/SlikSVN/VisualSVN folder, or `ALTIUM_VCS_SVN`).
 
 ```powershell
 cd path\to\working\copy
-python -m git_altium diff                 # local changes against the pristine copy (BASE)
-python -m git_altium diff 120             # revision 120 against the working copy (also r120, HEAD, BASE, PREV, {2026-01-01})
-python -m git_altium diff 120 130 -- board.PcbDoc   # between two revisions (120:130 and 120..130 work too)
-python -m git_altium textdiff 120 130 -- sheet.SchDoc   # readable text form of the changes
-python -m git_altium svn-init --auto-props   # svn:needs-lock on Altium files, and on new ones added with `svn add`
+python -m altium_visual_diff diff                 # local changes against the pristine copy (BASE)
+python -m altium_visual_diff diff 120             # revision 120 against the working copy (also r120, HEAD, BASE, PREV, {2026-01-01})
+python -m altium_visual_diff diff 120 130 -- board.PcbDoc   # between two revisions (120:130 and 120..130 work too)
+python -m altium_visual_diff textdiff 120 130 -- sheet.SchDoc   # readable text form of the changes
+python -m altium_visual_diff svn-init --auto-props   # svn:needs-lock on Altium files, and on new ones added with `svn add`
 ```
 
 Content is read with `svn cat`, so the report and render caches, rename pairing (a moved document is a delete plus an add for
-`svn diff`) and the per-component library diffs work as for Git. Reports and caches live in `%LOCALAPPDATA%\GitAltium\svn\<working copy>`.
+`svn diff`) and the per-component library diffs work as for Git. Reports and caches live in `%LOCALAPPDATA%\AltiumVcs\svn\<working copy>`.
 Subversion has no LFS and no staging area (`--cached` is rejected); unversioned files are not compared.
 ## How the diff works
 
@@ -99,7 +100,7 @@ Subversion has no LFS and no staging area (`--cached` is rejected); unversioned 
    ignored), producing one SVG with `gad-same` / `gad-add` / `gad-rem` classes. Moved objects appear as
    removed + added.
 3. A single self-contained HTML page per file embeds the SVG, a small pan/zoom viewer and the object-level
-   change list. Theme (dark/light/auto) is chosen by `GIT_ALTIUM_THEME`.
+   change list. Theme (dark/light/auto) is chosen by `ALTIUM_VCS_THEME`.
 
 ## Speed
 
@@ -108,9 +109,9 @@ Rendering a big PCB is the expensive part, so nothing is done twice:
 * **Rendered boards are cached by content** (`.git/altium-render-cache`, compressed, plus memory), together with the board's
   coordinate frame. A board that appears in several diffs (A→B, then B→C) is parsed and rendered once.
 * **Finished report pages are cached per file/revision pair** (`.git/altium-diff-cache`), so repeating a diff takes about a
-  second. `GIT_ALTIUM_NO_CACHE=1` bypasses both caches.
+  second. `ALTIUM_VCS_NO_CACHE=1` bypasses both caches.
 * **`git altium serve`** keeps one warm Python process (imports done, boards in memory) for local clients such as the Altium
-  extension. It listens on 127.0.0.1 only, requires the token in `%LOCALAPPDATA%\GitAltium\worker.json`, and exits when idle for
+  extension. It listens on 127.0.0.1 only, requires the token in `%LOCALAPPDATA%\AltiumVcs\worker.json`, and exits when idle for
   45 minutes or when the process that started it exits. The extension starts it automatically; `worker=off` in its settings
   disables that.
 * Git start-up is costly on machines with endpoint protection, so a working-tree diff uses `git diff-index`/`diff-files`
@@ -131,7 +132,7 @@ Rendering a big PCB is the expensive part, so nothing is done twice:
 * Rendering fidelity is that of altium-monkey; fonts/rare primitives can differ from Altium.
 * Large PCBs produce multi-megabyte report pages.
 * `altium-monkey` is **AGPL-3.0-or-later**; consider that before distributing a combined work.
-  The renderer is isolated in `git_altium/altium.py`, so another parser can be swapped in.
+  The renderer is isolated in `altium_visual_diff/altium.py`, so another parser can be swapped in.
 
 ## Development
 

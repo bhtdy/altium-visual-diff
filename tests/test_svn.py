@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from git_altium import cli, svnutil
-from git_altium.gitutil import read_sides
+from altium_visual_diff import cli, svnutil
+from altium_visual_diff.gitutil import read_sides
 
 from helpers import make_pcb, make_pcblib, make_sch
 
@@ -35,7 +35,7 @@ def wc(tmp_path, monkeypatch):
     svnutil.svn_exe.cache_clear()
     svnutil._info.cache_clear()
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
-    monkeypatch.setenv("GIT_ALTIUM_NO_OPEN", "1")
+    monkeypatch.setenv("ALTIUM_VCS_NO_OPEN", "1")
     run(_tool("svnadmin"), "create", str(tmp_path / "repo"))
     root = tmp_path / "wc"
     run(svnutil.svn_exe(), "checkout", (tmp_path / "repo").as_uri(), str(root))
@@ -62,7 +62,7 @@ def test_the_nearest_enclosing_folder_decides_which_vcs_is_used(wc, tmp_path, mo
     (wc / "sub").mkdir()
     assert svnutil.detect_vcs(wc / "sub") == "svn"
     assert svnutil.detect_vcs(tmp_path) is None
-    monkeypatch.setenv("GIT_ALTIUM_VCS", "git")
+    monkeypatch.setenv("ALTIUM_VCS_TYPE", "git")
     assert svnutil.detect_vcs() == "git"
 
 

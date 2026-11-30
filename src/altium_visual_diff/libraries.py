@@ -174,7 +174,7 @@ def _open_library(kind: str, data: bytes, store, cid: str):
     if doc is not None:
         return doc
     _lift_limits()
-    with tempfile.TemporaryDirectory(prefix="git-altium-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="altium-visual-diff-") as tmp:
         path = Path(tmp) / ("library.PcbLib" if kind == PCBLIB else "library.SchLib")
         path.write_bytes(data)
         try:

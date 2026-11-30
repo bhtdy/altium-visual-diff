@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from git_altium import altium
-from git_altium.rendercache import RenderStore, content_id
+from altium_visual_diff import altium
+from altium_visual_diff.rendercache import RenderStore, content_id
 
 from helpers import make_pcb, make_sch
 
@@ -56,7 +56,7 @@ def test_render_store_matches_uncached_output(tmp_path):
 def worker(tmp_path):
     env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "appdata"), PYTHONIOENCODING="utf-8")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "git_altium", "serve", "--idle-minutes", "5", "--parent-pid", str(os.getpid())],
+        [sys.executable, "-m", "altium_visual_diff", "serve", "--idle-minutes", "5", "--parent-pid", str(os.getpid())],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         env=env,
@@ -70,7 +70,7 @@ def worker(tmp_path):
         with urllib.request.urlopen(request, timeout=120) as response:
             return json.loads(response.read())
 
-    yield call, tmp_path / "appdata" / "GitAltium" / "worker.json", proc
+    yield call, tmp_path / "appdata" / "AltiumVcs" / "worker.json", proc
     proc.kill()
     proc.wait()
 
@@ -94,7 +94,7 @@ def test_worker_runs_diffs_in_a_warm_process_and_rejects_bad_tokens(tmp_path, wo
     _git("commit", "-qm", "v1", cwd=repo)
     make_pcb(repo / "board.PcbDoc", variant=2)
 
-    request = {"cwd": str(repo), "argv": ["diff", "--no-open", "HEAD", "--"], "env": {"GIT_ALTIUM_NO_OPEN": "1", "GIT_ALTIUM_THEME": "dark", "NOT_ALLOWED": "x"}}
+    request = {"cwd": str(repo), "argv": ["diff", "--no-open", "HEAD", "--"], "env": {"ALTIUM_VCS_NO_OPEN": "1", "ALTIUM_VCS_THEME": "dark", "NOT_ALLOWED": "x"}}
     first = call("/run", request)
     assert first["exit"] == 0
     report = next(line.split(":", 1)[1].strip() for line in first["stdout"].splitlines() if line.startswith("Report:"))

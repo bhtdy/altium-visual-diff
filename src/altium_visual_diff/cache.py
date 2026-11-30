@@ -26,7 +26,7 @@ MAX_ENTRIES = 200
 @lru_cache(maxsize=1)
 def tool_fingerprint() -> str:
     h = hashlib.sha1()
-    package = resources.files("git_altium")
+    package = resources.files("altium_visual_diff")
     for name in ("altium.py", "libraries.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/theme.css"):
         try:
             h.update(package.joinpath(name).read_bytes())
@@ -50,7 +50,7 @@ class ReportCache:
 
     @staticmethod
     def open(root: Path | None) -> "ReportCache | None":
-        if root is None or os.environ.get("GIT_ALTIUM_NO_CACHE") == "1":
+        if root is None or os.environ.get("ALTIUM_VCS_NO_CACHE") == "1":
             return None
         return ReportCache(root)
 

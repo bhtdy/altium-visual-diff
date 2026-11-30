@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from git_altium import cli, libraries
-from git_altium.altium import diff_snapshots
+from altium_visual_diff import cli, libraries
+from altium_visual_diff.altium import diff_snapshots
 
 from helpers import make_pcblib, make_schlib
 
@@ -62,7 +62,7 @@ def test_library_text_lists_every_component(pcblibs):
 
 
 def test_diff_writes_one_page_per_changed_component(pcblibs, tmp_path, monkeypatch):
-    monkeypatch.setenv("GIT_ALTIUM_NO_OPEN", "1")
+    monkeypatch.setenv("ALTIUM_VCS_NO_OPEN", "1")
     old, new = tmp_path / "a.PcbLib", tmp_path / "b.PcbLib"
     old.write_bytes(pcblibs[0])
     new.write_bytes(pcblibs[1])

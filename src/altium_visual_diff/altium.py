@@ -189,7 +189,7 @@ def _install_speedups() -> None:
         from altium_monkey.altium_pcb_layer_ref import PcbLayerRef
     except ImportError:
         return
-    if getattr(PcbSvgRenderer, "_git_altium_patched", False) or hasattr(PcbSvgRenderer, "_render_scope"):
+    if getattr(PcbSvgRenderer, "_altium_visual_diff_patched", False) or hasattr(PcbSvgRenderer, "_render_scope"):
         return  # already patched, or running on the altium-monkey-fast fork which has these optimizations built in
 
     # The renderer inspects every primitive's to_svg signature for every layer.
@@ -228,7 +228,7 @@ def _install_speedups() -> None:
 
         setattr(PcbLayerRef, name, make())
 
-    PcbSvgRenderer._git_altium_patched = True
+    PcbSvgRenderer._altium_visual_diff_patched = True
 
 
 def _load(path: str | os.PathLike):
@@ -348,14 +348,14 @@ def _write_temp(tmp: str, data: bytes, kind: str, stem: str) -> Path:
 def render_bytes(data: bytes, name: str) -> Rendered:
     """Render a document from raw bytes (e.g. a Git blob); `name` supplies the extension."""
     kind = _kind_of(data, name)
-    with tempfile.TemporaryDirectory(prefix="git-altium-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="altium-visual-diff-") as tmp:
         return render_file(_write_temp(tmp, data, kind, "document"))
 
 
 def snapshot_bytes(data: bytes, name: str) -> Snapshot:
     """Parse only (no SVG rendering); used for fast text diffs."""
     kind = _kind_of(data, name)
-    with tempfile.TemporaryDirectory(prefix="git-altium-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="altium-visual-diff-") as tmp:
         _, doc = _load(_write_temp(tmp, data, kind, "document"))
         return snapshot_schematic(doc) if kind == SCH else snapshot_pcb(doc)
 
@@ -385,7 +385,7 @@ def render_pair(old: bytes | None, new: bytes | None, name: str, store=None) -> 
             return docs[cid]
         doc = store.doc(cid) if store else None
         if doc is None:
-            with tempfile.TemporaryDirectory(prefix="git-altium-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="altium-visual-diff-") as tmp:
                 doc = _load(_write_temp(tmp, data, kind, stem))[1]
             if store:
                 store.put_doc(cid, doc)

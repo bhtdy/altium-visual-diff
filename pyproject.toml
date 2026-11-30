@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "altium-visual-diff"
-version = "0.1.0"
-description = "Git extension for Altium Designer projects: Git LFS setup, readable text diffs and schematic/PCB diffs"
+version = "0.2.0"
+description = "Visual and textual diffs of Altium Designer files for Git (with Git LFS) and Subversion"
 readme = "README.md"
 requires-python = ">=3.12"
 # altium-monkey is AGPL-3.0-or-later; see README for licensing notes.
@@ -15,13 +15,13 @@ dependencies = ["altium-monkey>=2026.9.22,<2027"]
 dev = ["pytest>=8"]
 
 [project.scripts]
-git-altium = "git_altium.cli:main"
+altium-visual-diff = "altium_visual_diff.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-git_altium = ["templates/*"]
+altium_visual_diff = ["templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

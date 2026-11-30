@@ -1,4 +1,4 @@
-from git_altium.svgdiff import diff_svg
+from altium_visual_diff.svgdiff import diff_svg
 
 OLD = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="scene">
 <g id="layer-TOP"><line id="a-1" data-element-key="k1" x1="0" y1="0" x2="1" y2="1" stroke="red"/>

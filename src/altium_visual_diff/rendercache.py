@@ -50,7 +50,7 @@ class RenderStore:
 
     @staticmethod
     def open(directory: Path | None) -> "RenderStore | None":
-        if os.environ.get("GIT_ALTIUM_NO_CACHE") == "1":
+        if os.environ.get("ALTIUM_VCS_NO_CACHE") == "1":
             return None
         return RenderStore(directory)
 

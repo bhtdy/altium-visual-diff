@@ -37,8 +37,8 @@ def is_svn_identity(value: str | None) -> bool:
 
 @lru_cache(maxsize=1)
 def svn_exe() -> str:
-    """The svn client: GIT_ALTIUM_SVN, then PATH, then the usual install folders."""
-    env = os.environ.get("GIT_ALTIUM_SVN")
+    """The svn client: ALTIUM_VCS_SVN, then PATH, then the usual install folders."""
+    env = os.environ.get("ALTIUM_VCS_SVN")
     if env and Path(env).is_file():
         return env
     found = shutil.which("svn")
@@ -50,7 +50,7 @@ def svn_exe() -> str:
             candidate = Path(root) / relative
             if candidate.is_file():
                 return str(candidate)
-    raise SvnError("svn.exe was not found. Install a Subversion command line client (TortoiseSVN with the command line tools, SlikSVN, VisualSVN) or set GIT_ALTIUM_SVN.")
+    raise SvnError("svn.exe was not found. Install a Subversion command line client (TortoiseSVN with the command line tools, SlikSVN, VisualSVN) or set ALTIUM_VCS_SVN.")
 
 
 def svn(*args: str, cwd: str | os.PathLike | None = None, check: bool = True, input: bytes | None = None) -> bytes:
@@ -105,7 +105,7 @@ def wc_uuid(root: str | os.PathLike) -> str:
 
 def state_dir(root: str | os.PathLike) -> Path:
     """Where reports and caches live (the .svn folder is Subversion's own, so nothing is written there)."""
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "GitAltium" / "svn"
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "AltiumVcs" / "svn"
     digest = hashlib.sha1(str(Path(root).resolve()).lower().encode("utf-8")).hexdigest()[:12]
     path = base / digest
     path.mkdir(parents=True, exist_ok=True)
@@ -171,7 +171,7 @@ def split_revs(revs: list[str]) -> tuple[str | None, str | None]:
         return revs[0], None
     if len(revs) == 2:
         return revs[0], revs[1]
-    raise SvnError("Give at most two revisions (e.g. `git altium diff 120 130` or `git altium diff BASE`).")
+    raise SvnError("Give at most two revisions (e.g. `altium-visual-diff diff 120 130` or `altium-visual-diff diff BASE`).")
 
 
 # --------------------------------------------------------------------------- changes
@@ -281,8 +281,8 @@ def needs_lock_files(root: str | os.PathLike) -> list[str]:
 
 
 def detect_vcs(start: str | os.PathLike | None = None) -> str | None:
-    """"git" or "svn": whichever manages the nearest enclosing folder (GIT_ALTIUM_VCS forces one); None when neither does."""
-    forced = os.environ.get("GIT_ALTIUM_VCS", "").strip().lower()
+    """"git" or "svn": whichever manages the nearest enclosing folder (ALTIUM_VCS_TYPE forces one); None when neither does."""
+    forced = os.environ.get("ALTIUM_VCS_TYPE", "").strip().lower()
     if forced in ("git", "svn"):
         return forced
     here = Path(start).resolve() if start is not None else Path.cwd()

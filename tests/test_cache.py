@@ -1,7 +1,7 @@
-from git_altium.altium import Change
-from git_altium.cache import ReportCache, content_id, make_key
-from git_altium.report import FileReport
-from git_altium.svgdiff import SvgDiffStats
+from altium_visual_diff.altium import Change
+from altium_visual_diff.cache import ReportCache, content_id, make_key
+from altium_visual_diff.report import FileReport
+from altium_visual_diff.svgdiff import SvgDiffStats
 
 
 def test_cache_round_trips_a_report_and_keys_depend_on_every_input(tmp_path):
@@ -23,7 +23,7 @@ def test_cache_round_trips_a_report_and_keys_depend_on_every_input(tmp_path):
 
 
 def test_cache_keeps_only_the_most_recent_entries(tmp_path, monkeypatch):
-    import git_altium.cache as cache_module
+    import altium_visual_diff.cache as cache_module
 
     monkeypatch.setattr(cache_module, "MAX_ENTRIES", 3)
     cache = ReportCache(tmp_path)

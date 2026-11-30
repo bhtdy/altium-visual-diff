@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from git_altium import cli
-from git_altium.gitutil import changed_files, is_lfs_pointer, read_sides, repo_root
+from altium_visual_diff import cli
+from altium_visual_diff.gitutil import changed_files, is_lfs_pointer, read_sides, repo_root
 
 from helpers import make_pcb, make_sch
 
@@ -103,7 +103,7 @@ def test_no_browser_when_nothing_visibly_changed(repo, monkeypatch, capsys):
     assert (repo / "sheet.SchDoc").read_bytes() != before
     opened = []
     monkeypatch.setattr(cli.webbrowser, "open", lambda url: opened.append(url))
-    monkeypatch.delenv("GIT_ALTIUM_NO_OPEN", raising=False)
+    monkeypatch.delenv("ALTIUM_VCS_NO_OPEN", raising=False)
     assert cli.main(["diff", "--out", str(repo / "report"), "HEAD"]) == 0
     assert not opened
     assert "no differences" in capsys.readouterr().out
@@ -159,7 +159,7 @@ def test_unrelated_delete_and_add_are_not_paired(repo):
 
 
 def test_cheap_diff_command_only_for_worktree_forms():
-    from git_altium.gitutil import _cheap_diff_command as c
+    from altium_visual_diff.gitutil import _cheap_diff_command as c
 
     assert c([]) == ['diff-files']
     assert c(['HEAD', '--', 'a']) == ['diff-index', 'HEAD', '--', 'a']

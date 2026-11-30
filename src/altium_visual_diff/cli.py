@@ -1,4 +1,4 @@
-"""Command line interface: `git altium <command>`."""
+"""Command line interface: `altium-visual-diff <command>` (also reachable as `git altium <command>` inside Git repositories)."""
 
 from __future__ import annotations
 
@@ -22,13 +22,13 @@ from .rendercache import RenderStore
 from . import svnutil
 from .renames import pair_renames, untracked_documents
 
-LFS_DIFF_PATTERNS = ["*.SchDoc", "*.PcbDoc", "*.SchLib", "*.PcbLib"]  # handled by git-altium's diff driver
+LFS_DIFF_PATTERNS = ["*.SchDoc", "*.PcbDoc", "*.SchLib", "*.PcbLib"]  # handled by altium-visual-diff's diff driver
 LFS_PLAIN_PATTERNS = ["*.IntLib", "*.PcbDwf", "*.step", "*.stp"]
 NULL_FILES = {"/dev/null", "nul", "NUL"}
 
 
 def _tool_command() -> str:
-    return f'"{Path(sys.executable).as_posix()}" -m git_altium'
+    return f'"{Path(sys.executable).as_posix()}" -m altium_visual_diff'
 
 
 # --------------------------------------------------------------------------- init
@@ -102,7 +102,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     config_set("difftool.altium.cmd", f'{cmd} difftool "$LOCAL" "$REMOTE" "$MERGED"', scope, cwd=root)
     config_set("difftool.altium.trustExitCode", "true", scope, cwd=root)
     has_alias = bool(git("config", "--get", "alias.altium", cwd=root, check=False).strip())
-    if shutil.which("git-altium") is None and not has_alias:
+    if not has_alias:
         config_set("alias.altium", f"!{cmd}", scope, cwd=root)
         print("Configured a `git altium` alias for this repo (run `register` once to enable it everywhere).")
     print("Configured diff driver `altium`:")
@@ -120,7 +120,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def _open(path: Path, no_open: bool) -> None:
     print(f"Report: {path}")
-    if not no_open and not os.environ.get("GIT_ALTIUM_NO_OPEN"):
+    if not no_open and not os.environ.get("ALTIUM_VCS_NO_OPEN"):
         webbrowser.open(path.as_uri())
 
 
@@ -133,10 +133,10 @@ def _prepare_out_dir(path: Path) -> Path:
 
 def _write_theme(out_dir: Path) -> None:
     """theme.js is written per run (not cached with the pages) so the configured theme applies to cached reports too."""
-    theme = os.environ.get("GIT_ALTIUM_THEME", "auto").strip().lower()
+    theme = os.environ.get("ALTIUM_VCS_THEME", "auto").strip().lower()
     if theme not in ("dark", "light", "auto"):
         theme = "auto"
-    (out_dir / "theme.js").write_text(f"window.GIT_ALTIUM_THEME = '{theme}';\n", encoding="utf-8")
+    (out_dir / "theme.js").write_text(f"window.ALTIUM_VCS_THEME = '{theme}';\n", encoding="utf-8")
 
 
 _STORES: dict[str, RenderStore] = {}
@@ -144,7 +144,7 @@ _STORES: dict[str, RenderStore] = {}
 
 def _render_store(cache_root: Path | None) -> RenderStore | None:
     """One store per repository for the life of the process (the long-lived worker keeps its memory cache warm across requests)."""
-    if cache_root is None or os.environ.get("GIT_ALTIUM_NO_CACHE") == "1":
+    if cache_root is None or os.environ.get("ALTIUM_VCS_NO_CACHE") == "1":
         return None
     directory = cache_root.parent / "altium-render-cache"
     key = str(directory)
@@ -362,7 +362,7 @@ def cmd_svn_init(args: argparse.Namespace) -> int:
         added = svnutil.enable_auto_props()
         print("Client config updated (new Altium files get svn:needs-lock when added): " + ", ".join(added) if added else "Client config already has the Altium auto-props.")
     else:
-        print("Tip: `git altium svn-init --auto-props` also makes `svn add` set it on new Altium files.")
+        print("Tip: `altium-visual-diff svn-init --auto-props` also makes `svn add` set it on new Altium files.")
     return 0
 
 
@@ -404,7 +404,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     name = args.new if args.new not in NULL_FILES else args.old
     status = "M" if _read_side(args.old) is not None and _read_side(args.new) is not None else ("A" if _read_side(args.old) is None else "D")
     entries = [(f"{args.old} -> {args.new}", status, name, lambda: (_read_side(args.old), _read_side(args.new)))]
-    return _generate(entries, Path(args.out) if args.out else _default_out("altium-diff"), "git altium compare", args.no_open, _default_out("altium-diff-cache"))
+    return _generate(entries, Path(args.out) if args.out else _default_out("altium-diff"), "altium-visual-diff compare", args.no_open, _default_out("altium-diff-cache"))
 
 
 def cmd_difftool(args: argparse.Namespace) -> int:
@@ -412,7 +412,7 @@ def cmd_difftool(args: argparse.Namespace) -> int:
     if candidate_kind(shown) is None and candidate_kind(args.remote) is None and candidate_kind(args.local) is None and not any(
         lib_kind(p) for p in (shown, args.remote, args.local)
     ):
-        print(f"git-altium: skipping non-Altium file {shown}", file=sys.stderr)
+        print(f"altium-visual-diff: skipping non-Altium file {shown}", file=sys.stderr)
         return 0
     old, new = _read_side(args.local), _read_side(args.remote)
     status = "M" if old is not None and new is not None else ("A" if old is None else "D")
@@ -440,7 +440,7 @@ def cmd_textconv(args: argparse.Namespace) -> int:
         return 0
     except Exception as exc:
         # Never break `git diff`; fall back to a stable marker.
-        text = f"[git-altium: could not parse document: {exc}]\n"
+        text = f"[altium-visual-diff: could not parse document: {exc}]\n"
     sys.stdout.write(text)
     return 0
 
@@ -449,8 +449,8 @@ def cmd_textconv(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="git altium", description="Altium Designer tooling for Git and Git LFS.")
-    p.add_argument("--version", action="version", version=f"git-altium {__version__}")
+    p = argparse.ArgumentParser(prog="altium-visual-diff", description="Visual and textual diffs of Altium Designer files for Git (with Git LFS) and Subversion.")
+    p.add_argument("--version", action="version", version=f"altium-visual-diff {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
     reg = sub.add_parser("register", help="register the global `git altium` alias (run once after installing)")
@@ -524,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except GitError as exc:
-        print(f"git-altium: {exc}", file=sys.stderr)
+        print(f"altium-visual-diff: {exc}", file=sys.stderr)
         return 1
 
 

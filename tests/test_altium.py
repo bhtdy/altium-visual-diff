@@ -2,8 +2,8 @@ import re
 
 from altium_monkey import AltiumPcbDoc
 
-from git_altium.altium import diff_snapshots, dump_snapshot, render_file, render_pair, sniff_kind
-from git_altium.svgdiff import diff_svg
+from altium_visual_diff.altium import diff_snapshots, dump_snapshot, render_file, render_pair, sniff_kind
+from altium_visual_diff.svgdiff import diff_svg
 
 from helpers import make_pcb, make_sch
 

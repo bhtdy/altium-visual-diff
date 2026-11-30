@@ -90,18 +90,18 @@ def _changes_html(changes: list[Change]) -> str:
 
 
 THEME_BOOT = (
-    "(function(){var t=new URLSearchParams(location.search).get('theme')||window.GIT_ALTIUM_THEME||'auto';"
+    "(function(){var t=new URLSearchParams(location.search).get('theme')||window.ALTIUM_VCS_THEME||'auto';"
     "if(t==='auto')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';"
     "document.documentElement.dataset.theme=t;})();"
 )
 
 
 def _theme_css() -> str:
-    return resources.files("git_altium").joinpath("templates/theme.css").read_text(encoding="utf-8")
+    return resources.files("altium_visual_diff").joinpath("templates/theme.css").read_text(encoding="utf-8")
 
 
 def _render_viewer(report: FileReport, svg: str) -> str:
-    template = resources.files("git_altium").joinpath("templates/viewer.html").read_text(encoding="utf-8")
+    template = resources.files("altium_visual_diff").joinpath("templates/viewer.html").read_text(encoding="utf-8")
     meta = (
         f"{html.escape(report.status)} &middot; "
         f"<b class='add'>+{report.stats.added}</b> <b class='rem'>&minus;{report.stats.removed}</b> drawing elements"
@@ -135,7 +135,7 @@ def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path
             f"<tr><td><a href='{r.page}'>{html.escape(r.label)}</a></td><td>{html.escape(r.status)}</td><td>{summary}</td></tr>"
         )
     body = (
-        "<!DOCTYPE html><meta charset='utf-8'><title>git-altium diff</title>"
+        "<!DOCTYPE html><meta charset='utf-8'><title>Altium visual diff</title>"
         f"<script src='theme.js'></script><script>{THEME_BOOT}</script>"
         f"<style>{_theme_css()}"
         "body{font:14px 'Segoe UI',sans-serif;margin:24px;color:var(--text);background:var(--bg)}table{border-collapse:collapse}"
