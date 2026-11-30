@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -264,10 +265,52 @@ def _render_pcb_svg(doc, bounds) -> str:
     return FixedBoundsRenderer().render_board(doc)
 
 
+_MECH_PAIR_KEY = re.compile(r"MECHPAIR(\d+)L([12])$", re.IGNORECASE)
+_MECH_LAYER_NAME = re.compile(r"MECHANICAL\s*(\d+)$", re.IGNORECASE)
+_LAYER_TAG = re.compile(r'<g id="layer-[^"]*"[^>]*>')
+_LAYER_TOKEN = re.compile(r'data-layer-token="([^"]*)"')
+
+
+def _mechanical_pairs(doc) -> dict[str, tuple[int, str]]:
+    """Mechanical layers the board declares as component layer pairs: token -> (pair index, 'top' | 'bottom')."""
+    raw = getattr(getattr(doc, "board", None), "raw_record", None)
+    if not isinstance(raw, dict):
+        return {}
+    ends: dict[int, dict[str, str]] = {}
+    for key, value in raw.items():
+        m = _MECH_PAIR_KEY.fullmatch(str(key))
+        name = _MECH_LAYER_NAME.fullmatch(str(value or "").strip())
+        if m and name:
+            ends.setdefault(int(m.group(1)), {})[m.group(2)] = f"MECHANICAL{int(name.group(1))}"
+    pairs = {}
+    for index, pair in ends.items():
+        if len(pair) == 2 and pair["1"] != pair["2"]:
+            pairs[pair["1"]] = (index, "top")
+            pairs[pair["2"]] = (index, "bottom")
+    return pairs
+
+
+def _annotate_mechanical_pairs(svg: str, pairs: dict[str, tuple[int, str]]) -> str:
+    """Tag the layer groups of paired mechanical layers so the viewer can file them under Component Layer Pairs."""
+    if not pairs:
+        return svg
+
+    def tag(match: re.Match) -> str:
+        text = match.group(0)
+        token = _LAYER_TOKEN.search(text)
+        pair = pairs.get(token.group(1)) if token else None
+        if pair is None:
+            return text
+        return f'{text[:-1]} data-layer-pair="{pair[0]}" data-layer-side="{pair[1]}">'
+
+    return _LAYER_TAG.sub(tag, svg)
+
+
 def _render(kind: str, doc, bounds=None) -> Rendered:
     if kind == SCH:
         return Rendered(kind, doc.to_svg(), snapshot_schematic(doc))
-    return Rendered(kind, _render_pcb_svg(doc, bounds), snapshot_pcb(doc))
+    svg = _annotate_mechanical_pairs(_render_pcb_svg(doc, bounds), _mechanical_pairs(doc))
+    return Rendered(kind, svg, snapshot_pcb(doc))
 
 
 def render_file(path: str | os.PathLike) -> Rendered:

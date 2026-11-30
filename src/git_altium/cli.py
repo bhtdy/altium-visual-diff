@@ -19,6 +19,7 @@ from .libraries import HEADER, MAX_PARTS, PartName, changed_parts, lib_kind, lib
 from .report import FileReport, build_error_report, compose_file_report, write_file_report, write_index
 from .cache import ReportCache, content_id, make_key
 from .rendercache import RenderStore
+from . import svnutil
 from .renames import pair_renames, untracked_documents
 
 LFS_DIFF_PATTERNS = ["*.SchDoc", "*.PcbDoc", "*.SchLib", "*.PcbLib"]  # handled by git-altium's diff driver
@@ -106,8 +107,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("Configured a `git altium` alias for this repo (run `register` once to enable it everywhere).")
     print("Configured diff driver `altium`:")
     print("  git diff                 -> readable text summaries of SchDoc/PcbDoc changes")
-    print("  git altium diff [REV]    -> visual diff report in your browser")
-    print("  git difftool -t altium   -> visual diff through git difftool")
+    print("  git altium diff [REV]    -> diff report in your browser")
+    print("  git difftool -t altium   -> diff through git difftool")
     if use_lfs:
         print("\nExisting committed Altium files are not rewritten. To move history/files into LFS run e.g.:")
         print('  git lfs migrate import --include="*.SchDoc,*.PcbDoc" --everything')
@@ -236,7 +237,7 @@ def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: 
         return 0
     if all(r.identical for r in reports):
         for r in reports:
-            print(f"{r.label}: no visual or object differences (file content changed only)")
+            print(f"{r.label}: no differences (file content changed only)")
         return 0
     target = out_dir / reports[0].page if len(reports) == 1 else index
     _open(target, no_open)
@@ -273,17 +274,96 @@ def _changes_with_renames(args: argparse.Namespace, root: Path):
     return pair_renames(changes, pool, untracked, visible, root)
 
 
-def cmd_diff(args: argparse.Namespace) -> int:
+def _svn_changes(args: argparse.Namespace, root: Path):
+    """Subversion: changed_files() plus renames (a moved document is a deleted plus an added one for `svn diff`)."""
+    changes = svnutil.changed_files(args.revs, args.paths, cwd=root)
+    has_added = any(c.status == "A" for c in changes)
+    has_deleted = any(c.status == "D" for c in changes)
+    if not ((has_added or has_deleted or not changes) if args.paths else has_deleted):
+        return changes
+    pool = svnutil.changed_files(args.revs, None, cwd=root) if args.paths else changes
+    return pair_renames(changes, pool, [], [], root)
+
+
+def _plan(args: argparse.Namespace):
+    """(root, changes, subtitle, output directory, cache root) of a diff command line, for git or Subversion."""
+    if svnutil.detect_vcs() == "svn":
+        if args.cached:
+            raise svnutil.SvnError("--cached is a git option; Subversion has no staging area.")
+        root = svnutil.find_wc_root()
+        if root is None:
+            raise svnutil.SvnError("Not inside a Subversion working copy.")
+        frm, to = svnutil.split_revs(args.revs)
+        state = svnutil.state_dir(root)
+        subtitle = "svn diff -r " + (frm if to is None else f"{frm}:{to}") + (" (against the working copy)" if to is None else "")
+        return root, _svn_changes(args, root), subtitle, state / "altium-diff", state / "altium-diff-cache"
     root = repo_root()
     diff_args = ["--cached"] if args.cached else []
     diff_args += args.revs
     if args.paths:
         diff_args += ["--", *args.paths]
-    changes = _changes_with_renames(args, root)
-    out_dir = Path(args.out) if args.out else git_dir() / "altium-diff"
-    entries = [(c.label, c.status, c.path, (lambda c=c: read_sides(c, root)), _identity(c, root)) for c in changes]
     subtitle = "git diff " + " ".join(diff_args) if diff_args else "git diff (working tree vs index)"
-    return _generate(entries, out_dir, subtitle, args.no_open, git_dir() / "altium-diff-cache")
+    return root, _changes_with_renames(args, root), subtitle, git_dir() / "altium-diff", git_dir() / "altium-diff-cache"
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    root, changes, subtitle, out_dir, cache_root = _plan(args)
+    if args.out:
+        out_dir = Path(args.out)
+    entries = [(c.label, c.status, c.path, (lambda c=c: read_sides(c, root)), _identity(c, root)) for c in changes]
+    return _generate(entries, out_dir, subtitle, args.no_open, cache_root)
+
+
+def _document_text(data: bytes, name: str) -> list[str]:
+    try:
+        text = library_text(data, name) if lib_kind(name) else dump_snapshot(snapshot_bytes(data, name))
+    except NotAltiumError:
+        return []
+    except Exception as exc:
+        text = f"[could not parse document: {exc}]\n"
+    return text.splitlines()
+
+
+def cmd_textdiff(args: argparse.Namespace) -> int:
+    """Unified diff of the readable text form of the changed documents (what `git diff` shows through the textconv driver)."""
+    import difflib
+
+    sys.stdout.reconfigure(encoding="utf-8")
+    root, changes, _, _, _ = _plan(args)
+    if not changes:
+        print("(no textual differences)")
+        return 0
+    for change in changes:
+        old, new = read_sides(change, root)
+        before = _document_text(old, change.path) if old is not None else []
+        after = _document_text(new, change.path) if new is not None else []
+        print(f"--- a/{change.old_path or change.path}\n+++ b/{change.path}")
+        body = list(difflib.unified_diff(before, after, lineterm="", n=3))[2:]
+        print("\n".join(body) if body else "(no textual differences)")
+    return 0
+
+
+def cmd_svn_init(args: argparse.Namespace) -> int:
+    """Prepare a Subversion working copy for Altium files: exclusive locking (svn:needs-lock) instead of merging binaries."""
+    root = svnutil.find_wc_root()
+    if root is None:
+        raise svnutil.SvnError("Not inside a Subversion working copy.")
+    files = svnutil.needs_lock_files(root)
+    if files:
+        svnutil.set_needs_lock(root, files)
+        print(f"Set svn:needs-lock on {len(files)} Altium file(s); commit to share the change:")
+        for name in files[:20]:
+            print(f"  {name}")
+        if len(files) > 20:
+            print(f"  ... and {len(files) - 20} more")
+    else:
+        print("All versioned Altium files already have svn:needs-lock.")
+    if args.auto_props:
+        added = svnutil.enable_auto_props()
+        print("Client config updated (new Altium files get svn:needs-lock when added): " + ", ".join(added) if added else "Client config already has the Altium auto-props.")
+    else:
+        print("Tip: `git altium svn-init --auto-props` also makes `svn add` set it on new Altium files.")
+    return 0
 
 
 def _identity(change, root: Path) -> tuple[str, str] | None:
@@ -382,14 +462,23 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--lfs-pattern", action="append", help="additional pattern to track with LFS (repeatable)")
     init.set_defaults(func=cmd_init)
 
-    diff = sub.add_parser("diff", help="visual diff of changed schematics/PCBs (accepts git diff style revisions)")
+    diff = sub.add_parser("diff", help="diff of changed schematics/PCBs (accepts git diff style revisions)")
     diff.add_argument("--cached", "--staged", action="store_true")
     diff.add_argument("--out", help="output directory (default: <git-dir>/altium-diff)")
     diff.add_argument("--no-open", action="store_true", help="do not open the report in a browser")
     diff.add_argument("revs", nargs="*", help="revisions, e.g. HEAD~1 or main..feature; put paths after --")
     diff.set_defaults(func=cmd_diff, paths=[])
 
-    compare = sub.add_parser("compare", help="visual diff of two files on disk")
+    textdiff = sub.add_parser("textdiff", help="text form diff of changed documents (accepts the same revisions as diff; used for Subversion)")
+    textdiff.add_argument("--cached", "--staged", action="store_true")
+    textdiff.add_argument("revs", nargs="*")
+    textdiff.set_defaults(func=cmd_textdiff, paths=[], out=None, no_open=True)
+
+    svn_init = sub.add_parser("svn-init", help="Subversion: set svn:needs-lock on Altium files (exclusive locking)")
+    svn_init.add_argument("--auto-props", action="store_true", help="also configure the svn client so new Altium files get it on `svn add`")
+    svn_init.set_defaults(func=cmd_svn_init)
+
+    compare = sub.add_parser("compare", help="diff of two files on disk")
     compare.add_argument("old")
     compare.add_argument("new")
     compare.add_argument("--out")
@@ -423,7 +512,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     paths: list[str] = []
-    if argv and argv[0] == "diff" and "--" in argv:
+    if argv and argv[0] in ("diff", "textdiff") and "--" in argv:
         split = argv.index("--")
         argv, paths = argv[:split], argv[split + 1 :]
     args = build_parser().parse_args(argv)

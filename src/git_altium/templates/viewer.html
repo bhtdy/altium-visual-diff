@@ -44,6 +44,8 @@ __THEME_CSS__
   .layer.dragging { opacity: .4; }
   .layer.drop-before { border-top-color: var(--accent); box-shadow: 0 -1px 0 var(--accent); }
   .layer.drop-after { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+  .lgroup h3 { font-size: 12px; margin: 10px 0 3px; color: var(--muted); }
+  .lgroup h3 label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   #layers .hint { color: var(--faint); font-size: 11px; margin: 4px 0; }
   #layers .tools { display: flex; gap: 4px; flex-wrap: wrap; }
   .legend span { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 10px; border-radius: 2px; vertical-align: -1px; }
@@ -81,6 +83,7 @@ __THEME_CSS__
     <span id="pos">-</span>
     <button id="next" title="n">Next change &raquo;</button>
     <button id="fit" title="f">Fit</button>
+    <button id="flip" title="b: view the board from the other side (mirrored), so the bottom overlay reads correctly" hidden>Flip board</button>
   </div>
   <div class="group"><label><input type="checkbox" id="showMarkers" checked> Highlight changed areas</label></div>
   <div class="group" id="colorsGroup" hidden><label><input type="checkbox" id="layerColors"> Layer colours in Diff mode</label></div>
@@ -227,6 +230,7 @@ __THEME_CSS__
 
   // --- layers (PCB): the list is the draw order, top row = drawn last (in front); drag rows to reorder
   const layerBox = document.getElementById('layers');
+  let flipFn = null;
   const layerGroups = new Map();
   svg.querySelectorAll('g[data-layer-name]').forEach(g => {
     const name = g.getAttribute('data-layer-display-name') || g.getAttribute('data-layer-name');
@@ -251,36 +255,74 @@ __THEME_CSS__
     return '#808080';
   }
 
-  // Lower rank = further front. Mirrors how Altium stacks a board: top side over inner layers over bottom side.
-  function frontRank(gs) {
+  // Altium's layer groups, in the order its View Configuration panel lists them.
+  const GROUPS = [
+    ['signal', 'Signal and Plane Layers'],
+    ['pairs', 'Component Layer Pairs'],
+    ['mech', 'Mechanical Layers'],
+    ['other', 'Other Layers'],
+  ];
+
+  function layerInfo(gs) {
     const g = gs[0];
     const token = (g.getAttribute('data-layer-token') || g.getAttribute('data-layer-name') || '').toUpperCase();
     const role = g.getAttribute('data-layer-role') || '';
     const family = g.getAttribute('data-layer-family') || '';
     const id = parseInt(g.getAttribute('data-layer-id') || '0', 10) || 0;
-    if (role === 'drill') return [0, 0];
-    if (token === 'KEEPOUT') return [1, 0];
-    if (token === 'TOPOVERLAY') return [2, 0];
-    if (token === 'TOP') return [3, 0];
-    if (family === 'signal' || family === 'internal_plane') return [4, id];
-    if (token === 'BOTTOM') return [5, 0];
-    if (token === 'BOTTOMOVERLAY') return [6, 0];
-    if (role === 'soldermask' || role === 'paste') return [7, token.startsWith('TOP') ? 0 : 1];
-    return [8, id];
+    const paired = g.hasAttribute('data-layer-pair');
+    let side = g.getAttribute('data-layer-side') || '';
+    if (!side) side = token.startsWith('TOP') ? 'top' : token.startsWith('BOTTOM') ? 'bottom' : '';
+    let group = 'other';
+    if (family === 'signal' || family === 'internal_plane') group = 'signal';
+    else if (paired || role === 'silkscreen' || role === 'paste' || role === 'soldermask') group = 'pairs';
+    else if (family === 'mechanical') group = 'mech';
+    return { token, role, family, id, side, paired, group };
+  }
+
+  // Lower rank = further front. Mirrors Altium: overlays over the viewed side's copper over inner layers over the far
+  // side. Viewing from the bottom swaps the roles of the two sides.
+  function frontRank(info, flipped) {
+    const near = flipped ? 'bottom' : 'top';
+    const isNear = info.side === near;
+    const tie = flipped ? -info.id : info.id;
+    let rank;
+    if (info.role === 'drill') rank = 0;
+    else if (info.token === 'KEEPOUT') rank = 1;
+    else if (info.role === 'silkscreen') rank = isNear ? 2 : 7;
+    else if (info.paired) rank = isNear ? 3 : 8;
+    else if (info.token === 'TOP' || info.token === 'BOTTOM') rank = isNear ? 4 : 6;
+    else if (info.group === 'signal') rank = 5;
+    else if (info.role === 'soldermask' || info.role === 'paste') rank = isNear ? 9 : 10;
+    else if (info.group === 'mech') rank = 11;
+    else rank = 12;
+    return [rank, tie];
   }
 
   if (layerGroups.size) {
     document.getElementById('colorsGroup').hidden = false;
+    document.getElementById('flip').hidden = false;
     document.getElementById('layerColors').onchange = e => stage.classList.toggle('layer-colors', e.target.checked);
 
-    const sceneParent = [...layerGroups.values()][0][0].parentNode;
+    const scene = [...layerGroups.values()][0][0].parentNode;
     const rows = [...layerGroups].map(([name, gs]) => ({
       name, gs,
       n: gs.reduce((s, g) => s + g.querySelectorAll('.gad-add, .gad-rem').length, 0),
       color: layerColor(gs),
-      rank: frontRank(gs),
-    })).sort((a, b) => (a.rank[0] - b.rank[0]) || (a.rank[1] - b.rank[1]));
-    const defaultOrder = rows.slice();
+      info: layerInfo(gs),
+      z: 0,
+    }));
+
+    // z is the draw position (0 = front). Dragging only permutes the z values a group already holds, so the
+    // interleaving of the groups (overlays always above copper, for example) is never lost.
+    function resetOrder() {
+      rows.map(r => [r, frontRank(r.info, flipped)])
+        .sort((a, b) => (a[1][0] - b[1][0]) || (a[1][1] - b[1][1]))
+        .forEach(([r], i) => r.z = i);
+    }
+    function applyOrder() {
+      // Later siblings paint over earlier ones, so append from the back to the front.
+      [...rows].sort((a, b) => b.z - a.z).forEach(r => r.gs.forEach(g => scene.appendChild(g)));
+    }
 
     layerBox.innerHTML = '<h2>Layers</h2>';
     const tools = document.createElement('div');
@@ -289,82 +331,130 @@ __THEME_CSS__
     layerBox.appendChild(tools);
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = 'Top of the list is drawn in front. Drag \u2630 to reorder.';
+    hint.textContent = 'Within a group, the top of the list is drawn in front. Drag \u2630 to reorder.';
     layerBox.appendChild(hint);
-    const list = document.createElement('div');
-    layerBox.appendChild(list);
 
-    function applyOrder() {
-      // Later siblings paint over earlier ones, so append from the bottom of the list upwards.
-      [...list.children].reverse().forEach(el => el._row.gs.forEach(g => sceneParent.appendChild(g)));
-    }
-
+    const lists = new Map();
+    const groupChecks = new Map();
     const checks = [];
+    const syncGroup = key => {
+      const box = groupChecks.get(key);
+      if (!box) return;
+      const mine = checks.filter(([, r]) => r.info.group === key);
+      const on = mine.filter(([cb]) => cb.checked).length;
+      box.checked = on === mine.length;
+      box.indeterminate = on > 0 && on < mine.length;
+    };
+
+    GROUPS.forEach(([key, title]) => {
+      if (!rows.some(r => r.info.group === key)) return;
+      const section = document.createElement('div');
+      section.className = 'lgroup';
+      section.innerHTML = '<h3><label><input type="checkbox" checked><span></span></label></h3>';
+      section.querySelector('span').textContent = title;
+      const box = section.querySelector('input');
+      box.onchange = () => checks.forEach(([cb, r]) => { if (r.info.group === key) { cb.checked = box.checked; cb.onchange(); } });
+      groupChecks.set(key, box);
+      const list = document.createElement('div');
+      list.dataset.group = key;
+      section.appendChild(list);
+      layerBox.appendChild(section);
+      lists.set(key, list);
+    });
+
     rows.forEach(r => {
       const el = document.createElement('div');
       el.className = 'layer' + (r.n ? ' changed' : '');
       el._row = r;
+      r.el = el;
       el.innerHTML = '<span class="handle" title="Drag to change draw order">\u2630</span>' +
         '<label><input type="checkbox" checked><span class="swatch"></span><span class="name"></span><span class="n"></span></label>';
       const cb = el.querySelector('input');
-      cb.onchange = () => r.gs.forEach(g => g.style.display = cb.checked ? '' : 'none');
+      cb.onchange = () => { r.gs.forEach(g => g.style.display = cb.checked ? '' : 'none'); syncGroup(r.info.group); };
       el.querySelector('.swatch').style.background = r.color;
       el.querySelector('.name').textContent = r.name;
       el.querySelector('.name').title = r.name;
       el.querySelector('.n').textContent = r.n ? r.n + ' changed' : '';
-      list.appendChild(el);
       checks.push([cb, r]);
     });
 
-    // Drag and drop reordering (only the handle starts a drag so the checkbox/label keep working).
+    function fillLists() {
+      [...rows].sort((a, b) => a.z - b.z).forEach(r => lists.get(r.info.group).appendChild(r.el));
+    }
+    function refresh() { fillLists(); applyOrder(); }
+
+    // Drag and drop reordering within a group (only the handle starts a drag so the checkbox/label keep working).
     let dragEl = null;
-    list.addEventListener('mousedown', e => {
-      const row = e.target.closest('.layer');
-      if (row) row.draggable = !!e.target.closest('.handle');
-    });
-    list.addEventListener('dragstart', e => {
-      dragEl = e.target.closest('.layer');
-      if (!dragEl) return;
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', dragEl._row.name);
-      requestAnimationFrame(() => dragEl && dragEl.classList.add('dragging'));
-    });
-    const clearMarks = () => list.querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
-    list.addEventListener('dragover', e => {
-      if (!dragEl) return;
-      e.preventDefault();
-      const row = e.target.closest('.layer');
-      clearMarks();
-      if (!row || row === dragEl) return;
-      const r = row.getBoundingClientRect();
-      row.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
-    });
-    list.addEventListener('drop', e => {
-      if (!dragEl) return;
-      e.preventDefault();
-      const row = e.target.closest('.layer');
-      if (row && row !== dragEl) {
+    const clearMarks = () => layerBox.querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+    const sameList = (e, list) => dragEl && dragEl.parentNode === list;
+    lists.forEach(list => {
+      list.addEventListener('mousedown', e => {
+        const row = e.target.closest('.layer');
+        if (row) row.draggable = !!e.target.closest('.handle');
+      });
+      list.addEventListener('dragstart', e => {
+        dragEl = e.target.closest('.layer');
+        if (!dragEl) return;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', dragEl._row.name);
+        requestAnimationFrame(() => dragEl && dragEl.classList.add('dragging'));
+      });
+      list.addEventListener('dragover', e => {
+        if (!sameList(e, list)) return;
+        e.preventDefault();
+        const row = e.target.closest('.layer');
+        clearMarks();
+        if (!row || row === dragEl) return;
         const r = row.getBoundingClientRect();
-        list.insertBefore(dragEl, e.clientY < r.top + r.height / 2 ? row : row.nextSibling);
-        applyOrder();
-      }
-    });
-    list.addEventListener('dragend', () => {
-      if (dragEl) { dragEl.classList.remove('dragging'); dragEl.draggable = false; }
-      dragEl = null;
-      clearMarks();
+        row.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+      });
+      list.addEventListener('drop', e => {
+        if (!sameList(e, list)) return;
+        e.preventDefault();
+        const row = e.target.closest('.layer');
+        if (row && row !== dragEl) {
+          const r = row.getBoundingClientRect();
+          list.insertBefore(dragEl, e.clientY < r.top + r.height / 2 ? row : row.nextSibling);
+          const members = [...list.children].map(el => el._row);
+          const slots = members.map(m => m.z).sort((a, b) => a - b);
+          members.forEach((m, i) => m.z = slots[i]);
+          applyOrder();
+        }
+      });
+      list.addEventListener('dragend', () => {
+        if (dragEl) { dragEl.classList.remove('dragging'); dragEl.draggable = false; }
+        dragEl = null;
+        clearMarks();
+      });
     });
 
-    applyOrder();
+    // --- flip: view the board from the bottom (mirrored left-right, like Altium's Flip Board)
+    let flipped = false;
+    const flipBtn = document.getElementById('flip');
+    function flip() {
+      flipped = !flipped;
+      const cx = vb0[0] + vb0[2] / 2;
+      scene.setAttribute('transform', flipped ? 'translate(' + 2 * cx + ' 0) scale(-1 1)' : '');
+      vb = [2 * cx - vb[0] - vb[2], vb[1], vb[2], vb[3]];
+      applyVb();
+      flipBtn.classList.toggle('active', flipped);
+      resetOrder();
+      refresh();
+      markers.replaceChildren();
+      current = -1;
+      computeClusters();
+    }
+    flipBtn.onclick = flip;
+    flipFn = flip;
+
+    resetOrder();
+    refresh();
+    GROUPS.forEach(([key]) => syncGroup(key));
     const setAll = pred => checks.forEach(([cb, r]) => { cb.checked = pred(r); cb.onchange(); });
     document.getElementById('onlyChanged').onclick = () => setAll(r => r.n > 0 || /outline|keep-?out/i.test(r.name));
     document.getElementById('allLayers').onclick = () => setAll(() => true);
     document.getElementById('noLayers').onclick = () => setAll(() => false);
-    document.getElementById('resetOrder').onclick = () => {
-      const byRow = new Map([...list.children].map(el => [el._row, el]));
-      defaultOrder.forEach(r => list.appendChild(byRow.get(r)));
-      applyOrder();
-    };
+    document.getElementById('resetOrder').onclick = () => { resetOrder(); refresh(); };
   }
 
   document.addEventListener('keydown', e => {
@@ -373,6 +463,7 @@ __THEME_CSS__
     if (k === 'n') goTo(current + 1);
     else if (k === 'p') goTo(current - 1);
     else if (k === 'f') fit();
+    else if (k === 'b' && flipFn) flipFn();
     else if (k === 'd') setMode('diff');
     else if (k === 'o') setMode('old');
     else if (k === 'w') setMode('new');

@@ -122,7 +122,7 @@ def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path
         if r.error:
             summary = f"<span style='color:#b71c1c'>{html.escape(r.error)}</span>"
         elif r.identical:
-            summary = "no visual or object differences"
+            summary = "no differences"
         else:
             added = sum(c.action == "added" for c in r.changes)
             removed = sum(c.action == "removed" for c in r.changes)

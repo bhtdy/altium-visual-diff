@@ -5,12 +5,14 @@ Command line tool and Python library behind the `git altium` command. It is the 
 
 A Git extension for Altium Designer projects that works with **Git LFS** and gives you:
 
-* **Visual diffs** of schematics (`.SchDoc`) and PCBs (`.PcbDoc`) in your browser:
+* **Diffs** of schematics (`.SchDoc`) and PCBs (`.PcbDoc`) in your browser:
   removed geometry in red, added in green, unchanged in grey. Switch between *Diff / Old / New*,
   flicker between revisions (`space`), jump between changed areas (`n` / `p`), and toggle PCB layers. The layer panel
-  shows each layer's colour, lists layers in draw order (top of the list is drawn in front; drag the ☰ handle to
-  reorder, "Reset order" restores the Altium-style default), and "Layer colours in Diff mode" tints unchanged
-  geometry with its layer colour instead of grey.
+  groups layers like Altium (Signal and Plane Layers, Component Layer Pairs, Mechanical Layers, Other Layers) and shows
+  each layer's colour. Within a group the list is the draw order (top of the list is drawn in front; drag the ☰ handle
+  to reorder, "Reset order" restores the Altium-style default, where overlays are drawn over copper). "Flip board" (`b`)
+  mirrors the board to view it from the bottom so the bottom overlay reads correctly (and bottom layers are drawn in front),
+  and "Layer colours in Diff mode" tints unchanged geometry with its layer colour instead of grey.
 * **Object-level change lists** next to the drawing: components added/removed/moved/re-parametrised,
   net labels, ports, wires, PCB nets (track length, vias, pads), design rules.
 * **Rename tracking**: Altium files are compressed binaries (and LFS pointers), so git rarely detects renames. A deleted
@@ -18,7 +20,7 @@ A Git extension for Altium Designer projects that works with **Git LFS** and giv
   (moving/renaming a file, across commits, or an unstaged rename in the working tree) and shown as `old -> new`.
 * **Readable `git diff` output** for binary Altium files (text summary via a `textconv` driver).
 * **Libraries** (`.PcbLib`, `.SchLib`): a library is never one big diff. The tool finds the footprints/symbols whose stored
-  streams changed (from the raw OLE file, so it works on any library) and gives each its own visual diff page, with pad/pin
+  streams changed (from the raw OLE file, so it works on any library) and gives each its own diff page, with pad/pin
   and parameter changes listed. Changes that no drawing shows (3D models, stored properties) appear as text lines.
   `git diff` on a library prints the lossless text form of the whole library (`git_altium/libtext`, derived from the
   altium-text tool), including every field of pads, tracks, pins and so on.
@@ -71,7 +73,7 @@ configures `diff.altium.textconv` and `difftool.altium.cmd` (`--global` to write
 `--no-lfs` to skip LFS). It does not rewrite history; to move existing files into LFS use
 `git lfs migrate import --include="*.SchDoc,*.PcbDoc" --everything`.
 
-## How the visual diff works
+## How the diff works
 
 1. Both revisions are parsed and rendered to SVG. For PCBs both files are rendered in one shared
    coordinate frame (altium-monkey otherwise rebases each file to its own bounding box, which would

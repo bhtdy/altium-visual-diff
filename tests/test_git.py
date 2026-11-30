@@ -61,7 +61,7 @@ def test_git_diff_uses_textconv_summary(repo):
     assert "version https://git-lfs" not in out
 
 
-def test_visual_report_is_generated(repo, capsys):
+def test_report_is_generated(repo, capsys):
     out_dir = repo / "report"
     assert cli.main(["diff", "--no-open", "--out", str(out_dir), "HEAD"]) == 0
     index = (out_dir / "index.html").read_text(encoding="utf-8")
@@ -106,7 +106,7 @@ def test_no_browser_when_nothing_visibly_changed(repo, monkeypatch, capsys):
     monkeypatch.delenv("GIT_ALTIUM_NO_OPEN", raising=False)
     assert cli.main(["diff", "--out", str(repo / "report"), "HEAD"]) == 0
     assert not opened
-    assert "no visual or object differences" in capsys.readouterr().out
+    assert "no differences" in capsys.readouterr().out
 
 
 def _index_rows(out_dir):

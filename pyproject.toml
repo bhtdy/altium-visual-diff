@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "altium-visual-diff"
 version = "0.1.0"
-description = "Git extension for Altium Designer projects: Git LFS setup, readable text diffs and visual schematic/PCB diffs"
+description = "Git extension for Altium Designer projects: Git LFS setup, readable text diffs and schematic/PCB diffs"
 readme = "README.md"
 requires-python = ">=3.12"
 # altium-monkey is AGPL-3.0-or-later; see README for licensing notes.

@@ -1,3 +1,5 @@
+import re
+
 from altium_monkey import AltiumPcbDoc
 
 from git_altium.altium import diff_snapshots, dump_snapshot, render_file, render_pair, sniff_kind
@@ -10,7 +12,7 @@ def _changes(old, new):
     return {(c.section, c.action, c.label) for c in diff_snapshots(old.snapshot, new.snapshot)}
 
 
-def test_pcb_semantic_and_visual_diff(tmp_path):
+def test_pcb_semantic_and_diff(tmp_path):
     a = make_pcb(tmp_path / "a.PcbDoc", variant=1)
     b = make_pcb(tmp_path / "b.PcbDoc", variant=2)
     old, new = render_pair(a.read_bytes(), b.read_bytes(), "x.PcbDoc")
@@ -23,7 +25,7 @@ def test_pcb_semantic_and_visual_diff(tmp_path):
     assert stats.added > 0 and stats.same > 0
 
 
-def test_pcb_visual_diff_survives_bounding_box_growth(tmp_path):
+def test_pcb_diff_survives_bounding_box_growth(tmp_path):
     """altium-monkey rebases SVG coordinates to each file's bounds; the pair must share a frame."""
     a = make_pcb(tmp_path / "a.PcbDoc")
     doc = AltiumPcbDoc.from_file(str(a))
@@ -38,6 +40,19 @@ def test_pcb_visual_diff_survives_bounding_box_growth(tmp_path):
     assert unaligned.same == 0
 
 
+def test_pcb_mechanical_pairs_are_tagged(tmp_path):
+    doc = AltiumPcbDoc.from_file(str(make_pcb(tmp_path / "a.PcbDoc")))
+    doc.set_mechanical_layer_pair("Mechanical 13", "Mechanical 14")
+    doc.add_track((100, 100), (500, 100), width_mils=5, layer="Mechanical 13")
+    doc.add_track((100, 150), (500, 150), width_mils=5, layer="Mechanical 14")
+    doc.add_track((100, 200), (500, 200), width_mils=5, layer="Mechanical 1")
+    doc.save(str(tmp_path / "b.PcbDoc"))
+    svg = render_file(tmp_path / "b.PcbDoc").svg
+    assert re.search(r'id="layer-MECHANICAL13"[^>]*data-layer-pair="\d+" data-layer-side="top"', svg)
+    assert re.search(r'id="layer-MECHANICAL14"[^>]*data-layer-pair="\d+" data-layer-side="bottom"', svg)
+    assert not re.search(r'id="layer-MECHANICAL1"[^>]*data-layer-pair', svg)
+
+
 def test_pcb_identical_files_have_no_changes(tmp_path):
     a = render_file(make_pcb(tmp_path / "a.PcbDoc"))
     b = render_file(make_pcb(tmp_path / "b.PcbDoc"))
@@ -46,7 +61,7 @@ def test_pcb_identical_files_have_no_changes(tmp_path):
     assert stats.added == stats.removed == 0
 
 
-def test_schematic_semantic_and_visual_diff(tmp_path):
+def test_schematic_semantic_and_diff(tmp_path):
     old = render_file(make_sch(tmp_path / "a.SchDoc", variant=1))
     new = render_file(make_sch(tmp_path / "b.SchDoc", variant=2))
     changes = _changes(old, new)
