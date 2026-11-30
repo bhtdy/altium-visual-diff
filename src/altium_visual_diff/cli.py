@@ -424,7 +424,7 @@ def cmd_difftool(args: argparse.Namespace) -> int:
 def cmd_register(args: argparse.Namespace) -> int:
     """Make `git altium ...` work in every repo without putting anything on PATH."""
     git("config", "--global", "alias.altium", f"!{_tool_command()}")
-    print("Registered global git alias `altium`; `git altium <command>` now works in any repository.")
+    print("Registered global git alias `altium`; `git altium <command>` works in any repository.")
     return 0
 
 

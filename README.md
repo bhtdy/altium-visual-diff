@@ -125,7 +125,7 @@ Rendering a big PCB is the expensive part, so nothing is done twice:
 
 * Supported: `.SchDoc` and `.PcbDoc`, plus legacy Altium `.Sch` / `.Pcb` files (same OLE format; accepted only
   when the content is recognised, so Eagle/KiCad files that share the extension are skipped), and `.SchLib` /
-  `.PcbLib` libraries (see above). Not yet: `.IntLib`, `.PrjPcb`, 3D views or Draftsman files.
+  `.PcbLib` libraries (see above). Not supported: `.IntLib`, `.PrjPcb`, 3D views or Draftsman files.
 * Libraries: footprints are drawn for any PcbLib altium-monkey can read (its size limits are raised); several real
   SchLibs are rejected by altium-monkey (very many streams, unusual section keys). Those components are shown as a
   text diff instead of a drawing. A library with more than 300 changed components lists the first 300.
