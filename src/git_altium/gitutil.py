@@ -155,6 +155,10 @@ def changed_files(diff_args: list[str], cwd: str | os.PathLike | None = None) ->
 
 
 def read_blob(sha: str, cwd: str | os.PathLike | None = None) -> bytes:
+    if sha.startswith("svn:"):  # Subversion content identity (see svnutil)
+        from . import svnutil
+
+        return svnutil.cat(sha, cwd)
     return resolve_lfs(git("cat-file", "blob", sha, cwd=cwd), cwd=cwd)
 
 
