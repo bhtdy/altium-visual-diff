@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from . import libtext
+from . import libnormal, libtext
 from .altium import Rendered, _entry, _fmt
 from .libtext import cfb
 
@@ -68,8 +69,13 @@ def _digest_streams(node: cfb.Node, h) -> None:
 
 
 @lru_cache(maxsize=4)
+def _parsed(key: str, buf: bytes) -> cfb.Cfb:
+    return cfb.read(buf)
+
+
+@lru_cache(maxsize=4)
 def _digests_cached(key: str, buf: bytes) -> dict[str, str]:
-    root = cfb.read(buf).root
+    root = _parsed(key, buf).root
     result: dict[str, str] = {}
     rest = hashlib.sha1()
     for child in root.children:
@@ -92,7 +98,26 @@ _LIBRARY_LEVEL = {"library"}  # PcbLib storage with the footprint catalog: not a
 
 
 def changed_parts(old: bytes | None, new: bytes | None) -> list[tuple[str, str]]:
-    """(component, status) for every component that was added, removed or modified, sorted by name."""
+    """
+    (component, status) for every component that was added, removed or modified, sorted by name.
+
+    A component whose streams differ only by what Altium rewrites on every save (record order, per-save ids, the renumbered font
+    table, see libnormal) is not reported; neither is a header that only restates the component list.
+    """
+    changes, header_changed = _changed_streams(old, new)
+    if old is None or new is None:
+        return changes
+    kept = []
+    for name, status in changes:
+        if status == "M" and not _really_differs(old, new, name):
+            continue
+        kept.append((name, status))
+    if not kept and header_changed and _really_differs(old, new, HEADER):
+        kept.append((HEADER, "M"))
+    return kept
+
+
+def _changed_streams(old: bytes | None, new: bytes | None) -> tuple[list[tuple[str, str]], bool]:
     before = part_digests(old) if old else {}
     after = part_digests(new) if new else {}
     changes = []
@@ -108,9 +133,7 @@ def changed_parts(old: bytes | None, new: bytes | None) -> list[tuple[str, str]]
             changes.append((name, "D"))
         elif before[name] != after[name]:
             changes.append((name, "M"))
-    if not changes and header_changed:
-        changes.append((HEADER, "M"))
-    return changes
+    return changes, header_changed
 
 
 # --------------------------------------------------------------------------- text form
@@ -132,13 +155,57 @@ def _text_files(key: str, buf: bytes, name: str) -> dict[str, bytes]:
     return libtext.dump_bytes(buf, name)
 
 
-def _part_text_lines(buf: bytes, part: str) -> list[str]:
+_FONT_REFERENCE = re.compile(r"font_?id\s*=", re.IGNORECASE)
+
+
+@lru_cache(maxsize=4)
+def _fonts(key: str, buf: bytes) -> dict[str, str]:
+    """The font table of a SchLib header (empty for a PcbLib, whose text records carry the font name itself)."""
+    return libnormal.fonts_of(_part_text_lines(buf, HEADER))
+
+
+def _blocks(buf: bytes, part: str) -> list[libnormal.Block]:
+    lines = _part_text_lines(buf, part)
+    # only symbols refer to a font table (in the library header); a footprint library has none and its header is large
+    fonts = _fonts(_cid(buf), buf) if any(_FONT_REFERENCE.search(line) for line in lines) else {}
+    return libnormal.parse_blocks(lines, fonts)
+
+
+def _really_differs(old: bytes, new: bytes, part: str) -> bool:
+    """False only when both sides have the part and its normalised records are identical. Anything unexpected counts as a difference."""
+    try:
+        if part == HEADER:
+            return libnormal.header_signature(_part_text_lines(old, HEADER)) != libnormal.header_signature(_part_text_lines(new, HEADER))
+        return libnormal.signature(_blocks(old, part)) != libnormal.signature(_blocks(new, part))
+    except Exception:
+        return True
+
+
+_TEXT_LINES: dict[tuple[str, str], list[str]] = {}
+
+
+@lru_cache(maxsize=4)
+def _file_index(key: str, buf: bytes):
     from .libtext import store
 
-    files = _text_files(_cid(buf), buf, "library")
-    rels = [store.ROOT_FILE, store.fname("Library") + ".txt"] if part == HEADER else [store.fname(part) + ".txt"]
-    text = "\n".join(files.get(rel, b"").decode("utf-8", "replace") for rel in rels)
-    return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(";")]
+    return store.index_by_file(_parsed(key, buf))
+
+
+def _part_text_lines(buf: bytes, part: str) -> list[str]:
+    """The text lines of one component (or the library header), encoding only that component's streams."""
+    from .libtext import store
+
+    key = (_cid(buf), part)
+    hit = _TEXT_LINES.get(key)
+    if hit is None:
+        rels = [store.ROOT_FILE, store.fname("Library") + ".txt"] if part == HEADER else [store.fname(part) + ".txt"]
+        index = _file_index(key[0], buf)
+        text = "\n".join(store.dump_nodes(index.get(rel, [])) for rel in rels)
+        hit = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith(";")]
+        if len(_TEXT_LINES) > 1500:
+            _TEXT_LINES.clear()
+        _TEXT_LINES[key] = hit
+    return hit
 
 
 # --------------------------------------------------------------------------- rendering
@@ -301,58 +368,14 @@ def _symbol_canvas(symbols) -> int:
     return int(2 * (extent + 60))
 
 
-_NOISE = ("barcode_font_name",)  # holds stale bytes of Altium's text buffers that change on every save
-_NOISE_FIELDS = {"indexinsheet", "ownerindex", "owner_index", "index_in_sheet"}  # positions in the record list, not content
-_ID_FIELDS = ("uniqueid", "designator", "name", "libreference", "text", "pattern")
 MAX_TEXT_LINES = 6000
 
 
 def _text_snapshot(buf: bytes | None, part: str) -> dict | None:
-    """The stored records of a component as a snapshot: one entry per record (block) with one property per field."""
+    """The stored records of a component as a snapshot: one entry per record, named by content (never by position or random id)."""
     if buf is None:
         return None
-    snapshot: dict[str, list[dict]] = {}
-    stream, current = "", None
-    for line in _part_text_lines(buf, part)[:MAX_TEXT_LINES]:
-        if any(noise in line for noise in _NOISE):
-            continue
-        if line.startswith("@@"):
-            stream, current = line[2:].strip().strip('"'), None
-            continue
-        if line.startswith("blk "):
-            blocks = snapshot.setdefault(stream, [])
-            current = {"header": line.strip(), "props": {}, "n": 0, "slot": len(blocks) + 1}
-            blocks.append(current)
-            continue
-        if current is None:
-            continue
-        text = line.strip()
-        if "=" in text:
-            name, value = text.split("=", 1)
-            if name.strip().lower() in _NOISE_FIELDS:
-                continue
-            current["props"][name.strip()] = value.strip()
-        else:
-            current["n"] += 1
-            current["props"][f"#{current['n']}"] = text
-    result: dict[str, dict] = {}
-    for stream_name, blocks in snapshot.items():
-        table: dict[str, dict] = {}
-        for block in blocks:
-            ident = None
-            for field_name in _ID_FIELDS:
-                ident = next((v for k, v in block["props"].items() if k.lower() == field_name), None)
-                if ident:
-                    break
-            header = block["header"].split(";")[-1].strip() if ";" in block["header"] else block["header"]
-            key = f"{header} {ident}" if ident else f"{header} #{block['slot']}"
-            n = 2
-            while key in table:
-                key = f"{header} {ident or block['slot']} ({n})"
-                n += 1
-            table[key] = {"label": key, "props": block["props"]}
-        result[stream_name] = table
-    return result
+    return libnormal.snapshot(_blocks(buf, part))
 
 
 def with_text_snapshots(pair, old: bytes | None, new: bytes | None, part: str):

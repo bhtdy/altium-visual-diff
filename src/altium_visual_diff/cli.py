@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
 import webbrowser
 from pathlib import Path
 
@@ -132,6 +134,28 @@ def _prepare_out_dir(path: Path) -> Path:
     return path
 
 
+RUNS_TO_KEEP = 20
+RECENT_SECONDS = 600  # a run this young may still be open in a tab
+
+
+def _run_dir(base: Path) -> Path:
+    """A folder of its own for this run. Every diff used to reuse one folder and wipe the previous report, so its pages (and the
+    link back to its file list) vanished or showed another diff as soon as a second diff was started."""
+    base.mkdir(parents=True, exist_ok=True)
+    legacy = [p for pattern in ("file-*.html", "index.html", "theme.js") for p in base.glob(pattern)]
+    for p in legacy:
+        p.unlink(missing_ok=True)
+    runs = sorted((p for p in base.iterdir() if p.is_dir() and re.fullmatch(r"\d{8}-\d{6}-[0-9a-f]{4}", p.name)), key=lambda p: p.name)
+    now = time.time()
+    for old in runs[: max(0, len(runs) - (RUNS_TO_KEEP - 1))]:
+        try:
+            if now - old.stat().st_mtime > RECENT_SECONDS:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+    return base / (time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4])
+
+
 def _write_theme(out_dir: Path) -> None:
     """theme.js is written per run (not cached with the pages) so the configured theme applies to cached reports too."""
     theme = os.environ.get("ALTIUM_VCS_THEME", "auto").strip().lower()
@@ -154,7 +178,7 @@ def _render_store(cache_root: Path | None) -> RenderStore | None:
     return _STORES[key]
 
 
-def _expand_libraries(entries):
+def _expand_libraries(entries, cache: ReportCache | None = None):
     """Replace each changed library by one entry per changed footprint/symbol (a diff of a whole library is unreadable)."""
     for entry in entries:
         label, status, name, loader, *rest = entry
@@ -163,7 +187,12 @@ def _expand_libraries(entries):
             continue
         try:
             old, new = loader()
-            parts = changed_parts(old, new)
+            ids = (content_id(old), content_id(new))
+            parts = cache.load_parts(*ids) if cache else None
+            if parts is None:
+                parts = changed_parts(old, new)
+                if cache:
+                    cache.store_parts(*ids, parts)
         except Exception as exc:
             print(f"[{label}] error: {exc}", file=sys.stderr)
             yield (label, status, name, _raise(exc))
@@ -173,7 +202,6 @@ def _expand_libraries(entries):
             continue
         if len(parts) > MAX_PARTS:
             print(f"[{label}] {len(parts)} components changed; showing the first {MAX_PARTS}", file=sys.stderr)
-        ids = (content_id(old), content_id(new))
         for part, part_status in parts[:MAX_PARTS]:
             shown = "library header" if part == HEADER else part
             yield (f"{label} \u203a {shown}", part_status, PartName(name, part), (lambda o=old, n=new: (o, n)), ids)
@@ -197,7 +225,7 @@ def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: 
     cache = ReportCache.open(cache_root)
     store = _render_store(cache_root)
     reports: list[FileReport] = []
-    for i, (label, status, name, loader, *rest) in enumerate(_expand_libraries(entries), 1):
+    for i, (label, status, name, loader, *rest) in enumerate(_expand_libraries(entries, cache), 1):
         print(f"[{i}] {label} ...", file=sys.stderr, flush=True)
         part = getattr(name, "part", None)
         try:
@@ -309,8 +337,7 @@ def _plan(args: argparse.Namespace):
 
 def cmd_diff(args: argparse.Namespace) -> int:
     root, changes, subtitle, out_dir, cache_root = _plan(args)
-    if args.out:
-        out_dir = Path(args.out)
+    out_dir = Path(args.out) if args.out else _run_dir(out_dir)
     entries = [(c.label, c.status, c.path, (lambda c=c: read_sides(c, root)), _identity(c, root)) for c in changes]
     return _generate(entries, out_dir, subtitle, args.no_open, cache_root)
 
@@ -410,7 +437,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     name = args.new if args.new not in NULL_FILES else args.old
     status = "M" if _read_side(args.old) is not None and _read_side(args.new) is not None else ("A" if _read_side(args.old) is None else "D")
     entries = [(f"{args.old} -> {args.new}", status, name, lambda: (_read_side(args.old), _read_side(args.new)))]
-    return _generate(entries, Path(args.out) if args.out else _default_out("altium-diff"), "altium-visual-diff compare", args.no_open, _default_out("altium-diff-cache"))
+    return _generate(entries, Path(args.out) if args.out else _run_dir(_default_out("altium-diff")), "altium-visual-diff compare", args.no_open, _default_out("altium-diff-cache"))
 
 
 def cmd_difftool(args: argparse.Namespace) -> int:
@@ -470,7 +497,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     diff = sub.add_parser("diff", help="diff of changed schematics/PCBs (accepts git diff style revisions)")
     diff.add_argument("--cached", "--staged", action="store_true")
-    diff.add_argument("--out", help="output directory (default: <git-dir>/altium-diff)")
+    diff.add_argument("--out", help="output directory (default: a new folder under <git-dir>/altium-diff for each run)")
     diff.add_argument("--no-open", action="store_true", help="do not open the report in a browser")
     diff.add_argument("revs", nargs="*", help="revisions, e.g. HEAD~1 or main..feature; put paths after --")
     diff.set_defaults(func=cmd_diff, paths=[])

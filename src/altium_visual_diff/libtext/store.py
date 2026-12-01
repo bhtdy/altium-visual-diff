@@ -202,6 +202,39 @@ def _common(n: cfb.Node) -> str:
     return " ".join(parts)
 
 
+def _looks_like_zlib(data: bytes) -> bool:
+    """Cheap test for the compressed model blobs a full dump keeps out of the item text (it re-compresses to find the level)."""
+    if len(data) < 2 or data[0] != 0x78 or ((data[0] << 8) | data[1]) % 31:
+        return False
+    try:
+        zlib.decompressobj().decompress(data, 1)
+        return True
+    except zlib.error:
+        return False
+
+
+def index_by_file(c: cfb.Cfb) -> dict[str, list[cfb.Node]]:
+    """{relative text file: top level entries it holds}: a component is one storage, the library level streams share the root file."""
+    index: dict[str, list[cfb.Node]] = {}
+    for child in c.root.children:
+        f = ROOT_FILE if child.type == cfb.TYPE_STREAM else fname(child.name) + ".txt"
+        index.setdefault(f, []).append(child)
+    return index
+
+
+def dump_nodes(nodes: list[cfb.Node]) -> str:
+    """Item text of the streams under the given top level entries (without the manifest, layout and blobs of a full dump).
+
+    Comparing some components of a library with tens of megabytes of streams must not encode all of them."""
+    lines: list[str] = []
+    for top in nodes:
+        for n in cfb.walk(top):
+            if n.type in (cfb.TYPE_ROOT, cfb.TYPE_STORAGE) or _looks_like_zlib(n.data):
+                continue
+            lines.append("@@ " + qname(n.path))
+            lines.extend(textfmt.encode_stream(n.path, n.data))
+    return "\n".join(lines) + "\n" if lines else ""
+
 def dump(buf: bytes, source_name: str, verify: bool = True, tag: str = "", expand_models: bool = True) -> dict[str, bytes]:
     """Library bytes -> {relative path: file bytes}."""
     c = cfb.read(buf)

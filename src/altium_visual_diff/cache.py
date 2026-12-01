@@ -27,7 +27,7 @@ MAX_ENTRIES = 200
 def tool_fingerprint() -> str:
     h = hashlib.sha1()
     package = resources.files("altium_visual_diff")
-    for name in ("altium.py", "libraries.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/theme.css"):
+    for name in ("altium.py", "libraries.py", "libnormal.py", "textdocs.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/textdiff.html", "templates/theme.css"):
         try:
             h.update(package.joinpath(name).read_bytes())
         except OSError:
@@ -85,6 +85,25 @@ class ReportCache:
             self._prune()
         except OSError:
             pass  # a read-only or full disk must never break the diff
+
+    def load_parts(self, old_id: str, new_id: str) -> list[tuple[str, str]] | None:
+        """The changed components of a library pair found earlier (finding them means normalising every component of both libraries)."""
+        try:
+            data = json.loads(self._parts_path(old_id, new_id).read_text(encoding="utf-8"))
+            return [(name, status) for name, status in data]
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def store_parts(self, old_id: str, new_id: str, parts: list[tuple[str, str]]) -> None:
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._parts_path(old_id, new_id).write_text(json.dumps(parts), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _parts_path(self, old_id: str, new_id: str) -> Path:
+        key = hashlib.sha1("\0".join((tool_fingerprint(), "parts", old_id, new_id)).encode()).hexdigest()
+        return self.root / f"parts-{key}.json"
 
     def _prune(self) -> None:
         entries = sorted(self.root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)

@@ -21,6 +21,7 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   name, BOM components by unique id with their parameters split out, part choices by supplier and part number, BOM columns with their
   widths. The page lists what was added, removed or changed with old and new values, next to the text diff. Values that are rewritten on
   every save (the BOM date and file name) are ignored. Git already detects renames of these files, so they are not paired by content.
+* **Re-saved libraries show only real changes.** Altium rewrites a whole library when one component changes: records come back in a different order, per-save ids (`UniqueID`, `IndexInSheet`, GUIDs) change, the font table is renumbered (`FontID=14` becomes `4` for the same font), and newer versions add a `PinVerticalMarginData` stream to every symbol. A component whose stored records are identical once those are ignored (and compared without regard to order) is not listed at all, and the object lists of the ones that remain name records by content (`Parameter Item Number`, `pad @ x=… y=…`), never by random id or position. Ignored: record order, `UniqueID`, `IndexInSheet`, `PrimitiveIndex`, GUIDs, format and reserved/padding bytes, 3D model ids and checksums, string-table indexes, the part last shown, and an all-zero pin margin stream. The list of changed components of a library pair is cached.
 * **Rename tracking**: Altium files are compressed binaries (and LFS pointers), so git rarely detects renames. A deleted
   and an added document of the same kind are paired as a rename when they contain mostly the same components and nets
   (moving/renaming a file, across commits, or an unstaged rename in the working tree) and shown as `old -> new`.
@@ -70,7 +71,7 @@ git difftool -t altium -y -- "*.SchDoc" "*.PcbDoc"
 git diff                      # textual summaries of Altium files
 ```
 
-Reports are written to `<git-dir>\altium-diff\` (`--out` to change) and opened in your browser
+Each run writes its report to a folder of its own under `<git-dir>\altium-diff\` (the newest 20 are kept; `--out` to choose a folder), so starting a second diff never replaces the pages of the first one and opened in your browser
 (`--no-open` or env `ALTIUM_VCS_NO_OPEN=1` to suppress). If nothing visibly or structurally changed (for example
 Altium re-saved a file), it just prints that and does not open the browser.
 

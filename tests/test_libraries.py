@@ -70,3 +70,58 @@ def test_diff_writes_one_page_per_changed_component(pcblibs, tmp_path, monkeypat
     assert cli.main(["compare", "--no-open", str(old), str(new), "--out", str(out)]) == 0
     index = (out / "index.html").read_text(encoding="utf-8")
     assert "R0603" in index and "C0402" in index and "SOT23" not in index
+
+
+# ----------------------------------------------------------------------------- re-saved libraries
+
+from altium_visual_diff import libnormal  # noqa: E402
+
+HEADER_OLD = ["FontIdCount=2", "FontName1=Times New Roman", "Size1=10", "FontName2=Arial", "Size2=12", "Bold2=T", "LibRef1=R1", "PartCount1=1"]
+HEADER_NEW = ["FontIdCount=3", "FontName1=Arial", "Size1=12", "Bold1=T", "FontName2=Times New Roman", "Size2=10", "FontName3=Courier", "Size3=8", "LibRef1=R1", "LibRef2=C1"]
+
+
+def component(order, *, font, unique, index, extra=()):
+    records = {
+        "name": ["blk text  ; Parameter", "  RECORD=41", f"  FontID={font}", "  Name=MFG_PN", "  Text=ABC-1", f"  UniqueID={unique}", f"  IndexInSheet={index}"],
+        "pin": ["blk text  ; Pin", "  designator=1", "  x=10", "  y=20"],
+        "tag": ['byte 02  ; #19 Pad on Top Layer "18"', "blk rec pad.main", "  layer = Top Layer", "  x = 5mil", "  template_link_guid_b = {A}", "  format_marker = 0x12"],
+    }
+    lines = ['@@ "Data"']
+    for key in order:
+        lines += records[key]
+    return lines + list(extra)
+
+
+def test_a_resaved_component_has_no_differences_but_a_real_edit_is_found():
+    a = libnormal.parse_blocks(component(["name", "pin", "tag"], font=1, unique="AAAAAAAA", index=3), libnormal.fonts_of(HEADER_OLD))
+    b = libnormal.parse_blocks(component(["tag", "pin", "name"], font=2, unique="BBBBBBBB", index=9), libnormal.fonts_of(HEADER_NEW))
+    # reordered records, new random ids and positions, renumbered fonts (FontID 1 was Times New Roman 10, and so is 2 now): same content
+    assert libnormal.signature(a) == libnormal.signature(b)
+
+    edited = libnormal.parse_blocks(component(["name", "pin", "tag"], font=1, unique="CCCCCCCC", index=3, extra=["blk text  ; Pin", "  designator=2"]), libnormal.fonts_of(HEADER_OLD))
+    assert libnormal.signature(a) != libnormal.signature(edited)
+    other_font = libnormal.parse_blocks(component(["name", "pin", "tag"], font=3, unique="AAAAAAAA", index=3), libnormal.fonts_of(HEADER_NEW))
+    assert libnormal.signature(a) != libnormal.signature(other_font)
+
+
+def test_object_list_names_records_by_content_not_by_random_id():
+    blocks = libnormal.parse_blocks(component(["name", "pin", "tag"], font=1, unique="BWAUYNGY", index=1), libnormal.fonts_of(HEADER_OLD))
+    labels = [e["label"] for table in libnormal.snapshot(blocks).values() for e in table.values()]
+    assert "Parameter MFG_PN" in labels
+    assert not any("BWAUYNGY" in label for label in labels)
+
+
+def test_the_zero_pin_margin_stream_is_a_format_upgrade_not_an_edit():
+    margin = ['@@ "Sym/PinVerticalMarginData"', "blk pin flag=1", "  PINDESIGNATORVERTICALMARGIN=0", "blk text", "  HEADER=PinVerticalMarginData"]
+    assert libnormal.signature(libnormal.parse_blocks(margin)) == libnormal.signature([])
+    real = ['@@ "Sym/PinVerticalMarginData"', "blk pin flag=1", "  PINDESIGNATORVERTICALMARGIN=4"]
+    assert libnormal.signature(libnormal.parse_blocks(real)) != libnormal.signature([])
+
+
+def test_changed_parts_drops_components_that_only_differ_by_what_a_save_rewrites(pcblibs, monkeypatch):
+    streams = {"old": component(["name", "pin"], font=1, unique="AAAAAAAA", index=1), "new": component(["pin", "name"], font=1, unique="ZZZZZZZZ", index=7)}
+    sides = {pcblibs[0]: "old", pcblibs[1]: "new"}
+    monkeypatch.setattr(libraries, "_part_text_lines", lambda buf, part: streams[sides[buf]] if part != libraries.HEADER else HEADER_OLD)
+    assert libraries.changed_parts(*pcblibs) == [("C0402", "A")]   # R0603 differs in bytes but not in content
+    streams["new"] = component(["pin", "name"], font=1, unique="ZZZZZZZZ", index=7, extra=["blk text  ; Pin", "  designator=9"])
+    assert libraries.changed_parts(*pcblibs) == [("C0402", "A"), ("R0603", "M")]

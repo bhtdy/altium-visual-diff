@@ -208,3 +208,26 @@ def test_schematic_and_pcb_templates_are_rendered_like_documents(tmp_path):
     make_sch(tmp_path / "sheet.SchDoc", variant=1)
     assert kind_for("x.SchDot") == SCH and kind_for("x.PcbDot") == PCB
     assert "<svg" in render_bytes((tmp_path / "sheet.SchDoc").read_bytes(), "template.SchDot").svg
+
+def test_every_diff_gets_its_own_report_folder_and_old_ones_are_pruned(repo, monkeypatch):
+    base = Path(run("git", "rev-parse", "--absolute-git-dir", cwd=repo).stdout.strip()) / "altium-diff"
+    (repo / "board.PrjPcb").write_bytes(project("New.SchDoc", "A.SchDoc"))
+    assert cli.main(["diff", "--no-open", "HEAD"]) == 0
+    (repo / "board.PrjPcb").write_bytes(project("Other.SchDoc", "A.SchDoc"))
+    assert cli.main(["diff", "--no-open", "HEAD"]) == 0
+
+    runs = sorted(p for p in base.iterdir() if p.is_dir())
+    assert len(runs) == 2
+    # the first report is still complete, with its own file list and its own content
+    for folder in runs:
+        assert (folder / "index.html").exists() and (folder / "file-1.html").exists()
+    assert "New.SchDoc" in (runs[0] / "file-1.html").read_text(encoding="utf-8")
+    assert "Other.SchDoc" in (runs[1] / "file-1.html").read_text(encoding="utf-8")
+
+    # old runs are pruned, but a young one (maybe still open in a tab) is kept
+    monkeypatch.setattr(cli, "RUNS_TO_KEEP", 3)
+    monkeypatch.setattr(cli, "RECENT_SECONDS", 0)
+    for i in range(5):
+        (base / f"2020010{i}-000000-abcd").mkdir()
+    cli._run_dir(base)
+    assert len([p for p in base.iterdir() if p.is_dir()]) == 2
