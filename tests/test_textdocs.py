@@ -231,3 +231,23 @@ def test_every_diff_gets_its_own_report_folder_and_old_ones_are_pruned(repo, mon
         (base / f"2020010{i}-000000-abcd").mkdir()
     cli._run_dir(base)
     assert len([p for p in base.iterdir() if p.is_dir()]) == 2
+
+def test_compare_two_files_outside_any_repository_labels_them_and_writes_a_report(tmp_path, monkeypatch):
+    a, b = tmp_path / "v1" / "board.PrjPcb", tmp_path / "v2" / "board.PrjPcb"
+    a.parent.mkdir()
+    b.parent.mkdir()
+    a.write_bytes(project("A.SchDoc"))
+    b.write_bytes(project("A.SchDoc", "B.SchDoc"))
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+
+    assert cli.main(["compare", "--no-open", str(a), str(b)]) == 0
+    runs = list((tmp_path / "tmp" / "altium-diff").iterdir())
+    assert len(runs) == 1
+    index = (runs[0] / "index.html").read_text(encoding="utf-8")
+    assert "board.PrjPcb (v1 -&gt; v2)" in index          # same file name: the folders tell the two apart
+    assert str(a) in index and str(b) in index              # the subtitle has the full paths
+    assert "B.SchDoc" in (runs[0] / "file-1.html").read_text(encoding="utf-8")

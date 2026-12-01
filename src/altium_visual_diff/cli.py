@@ -436,8 +436,14 @@ def _default_out(name: str) -> Path:
 def cmd_compare(args: argparse.Namespace) -> int:
     name = args.new if args.new not in NULL_FILES else args.old
     status = "M" if _read_side(args.old) is not None and _read_side(args.new) is not None else ("A" if _read_side(args.old) is None else "D")
-    entries = [(f"{args.old} -> {args.new}", status, name, lambda: (_read_side(args.old), _read_side(args.new)))]
-    return _generate(entries, Path(args.out) if args.out else _run_dir(_default_out("altium-diff")), "altium-visual-diff compare", args.no_open, _default_out("altium-diff-cache"))
+    old_name, new_name = Path(args.old).name, Path(args.new).name
+    if old_name == new_name and args.old not in NULL_FILES and args.new not in NULL_FILES:
+        label = f"{new_name} ({Path(args.old).parent.name or args.old} -> {Path(args.new).parent.name or args.new})"
+    else:
+        label = f"{old_name} -> {new_name}"
+    entries = [(label, status, name, lambda: (_read_side(args.old), _read_side(args.new)))]
+    subtitle = f"{args.old}  ->  {args.new}"
+    return _generate(entries, Path(args.out) if args.out else _run_dir(_default_out("altium-diff")), subtitle, args.no_open, _default_out("altium-diff-cache"))
 
 
 def cmd_difftool(args: argparse.Namespace) -> int:
