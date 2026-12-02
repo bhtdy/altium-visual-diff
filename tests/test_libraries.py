@@ -125,3 +125,12 @@ def test_changed_parts_drops_components_that_only_differ_by_what_a_save_rewrites
     assert libraries.changed_parts(*pcblibs) == [("C0402", "A")]   # R0603 differs in bytes but not in content
     streams["new"] = component(["pin", "name"], font=1, unique="ZZZZZZZZ", index=7, extra=["blk text  ; Pin", "  designator=9"])
     assert libraries.changed_parts(*pcblibs) == [("C0402", "A"), ("R0603", "M")]
+
+
+def test_section_keys_of_slash_named_symbols_point_at_the_sanitized_storage():
+    # Altium writes the 31 character key before replacing "/" with "_" in the storage name
+    from altium_monkey.altium_schlib_container import _SchLibBudget, _SchLibReadLimits, _parse_section_keys
+
+    raw = (b"|KeyCount=1|LibRef0=U_MICROCHIP-DSPIC30F5011-30I/PT|SectionKey0=U_MICROCHIP-DSPIC30F5011-30I/PT\x00")
+    keys = _parse_section_keys(len(raw).to_bytes(4, "little") + raw, _SchLibBudget(_SchLibReadLimits()))
+    assert keys.by_libref == {"U_MICROCHIP-DSPIC30F5011-30I/PT": "U_MICROCHIP-DSPIC30F5011-30I_PT"}
