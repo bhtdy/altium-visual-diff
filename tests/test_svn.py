@@ -146,3 +146,22 @@ def test_svn_init_sets_needs_lock_and_client_config(wc, tmp_path):
     assert "enable-auto-props = yes" in added and "*.SchDoc = svn:needs-lock=*" in text and "*.txt = svn:eol-style=native" in text
     assert svnutil.enable_auto_props(config) == []                           # idempotent
     assert text.count("*.PcbDoc") == 1
+
+
+def test_bom_diff_compares_the_projects_bom_between_revisions_and_against_the_pristine_copy(wc, tmp_path):
+    (wc / "board.PrjPcb").write_bytes(b"[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=sheet.SchDoc\r\n\r\n")
+    run(svnutil.svn_exe(), "add", "board.PrjPcb", cwd=wc)
+    run(svnutil.svn_exe(), "commit", "-m", "project", cwd=wc)
+    run(svnutil.svn_exe(), "update", cwd=wc)
+
+    out = tmp_path / "between"
+    assert cli.main(["bom-diff", "--no-open", "--out", str(out), "1", "3", "--", "board.PrjPcb"]) == 0
+    # r1 had no project file at all: the whole BOM is new
+    page = (out / "file-1.html").read_text(encoding="utf-8")
+    assert "added" in page and "C1" in page and "R1" in page
+
+    make_sch(wc / "sheet.SchDoc", variant=1)   # drops C1 in the working copy (R1 only)
+    local = tmp_path / "local"
+    assert cli.main(["bom-diff", "--no-open", "--out", str(local), "--", "board.PrjPcb"]) == 0
+    page = (local / "file-1.html").read_text(encoding="utf-8")
+    assert "Components (1)" in page and "C1" in page and "2 -&gt; 1 parts" in page

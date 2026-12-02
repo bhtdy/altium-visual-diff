@@ -124,6 +124,38 @@ def snapshot_schematic(doc) -> Snapshot:
     return snap
 
 
+def schematic_components(doc) -> list[dict]:
+    """Every component of a schematic with what a bill of materials needs: designator, kind, library reference, footprint, parameters."""
+    designators = {}
+    for d in doc.designators:
+        parent = getattr(d, "parent", None)
+        if parent is not None:
+            designators[id(parent)] = d.text
+    result = []
+    for c in doc.components:
+        kind = getattr(c, "component_kind", None)
+        result.append(
+            {
+                "designator": designators.get(id(c), "?"),
+                "kind": getattr(kind, "name", str(kind)) if kind is not None else "STANDARD",
+                "library reference": c.lib_reference or "",
+                "footprint": c.footprint or "",
+                "description": c.component_description or "",
+                "params": {p.name: (p.text or "") for p in c.parameters if hasattr(p, "name") and hasattr(p, "text") and p.name},
+            }
+        )
+    return result
+
+
+def components_bytes(data: bytes, name: str) -> list[dict]:
+    """Parse only: the BOM-relevant components of a schematic document."""
+    if _kind_of(data, name) != SCH:
+        raise NotAltiumError(f"Not a schematic: {name}")
+    with tempfile.TemporaryDirectory(prefix="altium-visual-diff-") as tmp:
+        _, doc = _load(_write_temp(tmp, data, SCH, "document"))
+        return schematic_components(doc)
+
+
 def snapshot_pcb(doc) -> Snapshot:
     net_names = [n.name for n in doc.nets]
 

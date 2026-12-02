@@ -27,7 +27,7 @@ MAX_ENTRIES = 200
 def tool_fingerprint() -> str:
     h = hashlib.sha1()
     package = resources.files("altium_visual_diff")
-    for name in ("altium.py", "libraries.py", "libnormal.py", "textdocs.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/textdiff.html", "templates/theme.css"):
+    for name in ("altium.py", "libraries.py", "libnormal.py", "textdocs.py", "bomdiff.py", "svgdiff.py", "report.py", "templates/viewer.html", "templates/textdiff.html", "templates/theme.css"):
         try:
             h.update(package.joinpath(name).read_bytes())
         except OSError:
@@ -63,6 +63,7 @@ class ReportCache:
                 data["status"],
                 changes=[Change(**c) for c in data["changes"]],
                 stats=SvgDiffStats(**data["stats"]),
+                summary=data.get("summary", ""),
             )
             path.touch()  # most recently used entries survive pruning
             return report, data["page"]
@@ -77,6 +78,7 @@ class ReportCache:
                 "status": report.status,
                 "changes": [asdict(c) for c in report.changes],
                 "stats": asdict(report.stats),
+                "summary": report.summary,
                 "page": page,
             }
             tmp = self.root / f"{key}.tmp"

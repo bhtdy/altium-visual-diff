@@ -21,6 +21,13 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   name, BOM components by unique id with their parameters split out, part choices by supplier and part number, BOM columns with their
   widths. The page lists what was added, removed or changed with old and new values, next to the text diff. Values that are rewritten on
   every save (the BOM date and file name) are ignored. Git already detects renames of these files, so they are not paired by content.
+* **Project BOM diff** (`bom-diff [revision | A..B] [project | folder]`): builds the bill of materials of every project in the folder from its
+  schematic sheets and compares the two sides: BOM lines (components grouped by comment, footprint and description) with quantity,
+  added or removed designators and changed parameters (value, manufacturer, supplier, ...), and the individual components. Mechanical,
+  graphical and "no BOM" parts are left out, `=Parameter` comments are resolved. The project's `.BomDoc` files are compared as well
+  (supplier and part choices, column layout; volatile supplier stock and price data is ignored). With no revision the pristine copy
+  (HEAD, or BASE in Subversion) is compared with the working tree. Limits: no assembly variants (fitted / not fitted), no expansion of
+  repeated sheets or channels, and parameters are those stored in the sheets, not live database or vault data.
 * **Re-saved libraries show only real changes.** Altium rewrites a whole library when one component changes: records come back in a different order, per-save ids (`UniqueID`, `IndexInSheet`, GUIDs) change, the font table is renumbered (`FontID=14` becomes `4` for the same font), and newer versions add a `PinVerticalMarginData` stream to every symbol. A component whose stored records are identical once those are ignored (and compared without regard to order) is not listed at all, and the object lists of the ones that remain name records by content (`Parameter Item Number`, `pad @ x=… y=…`), never by random id or position. Ignored: record order, `UniqueID`, `IndexInSheet`, `PrimitiveIndex`, GUIDs, format and reserved/padding bytes, 3D model ids and checksums, string-table indexes, the part last shown, and an all-zero pin margin stream. The list of changed components of a library pair is cached.
 * **Rename tracking**: Altium files are compressed binaries (and LFS pointers), so git rarely detects renames. A deleted
   and an added document of the same kind are paired as a rename when they contain mostly the same components and nets
@@ -67,6 +74,7 @@ git altium diff HEAD~1        # working tree vs a revision
 git altium diff --cached      # staged changes
 git altium diff main..feature -- PMU.PcbDoc
 git altium compare old.PcbDoc new.PcbDoc
+altium-visual-diff bom-diff HEAD~1 PMU/PMU.PrjPcb   # BOM of a project: a revision vs the working tree
 git difftool -t altium -y -- "*.SchDoc" "*.PcbDoc"
 git diff                      # textual summaries of Altium files
 ```

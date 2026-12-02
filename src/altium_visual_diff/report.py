@@ -24,6 +24,7 @@ class FileReport:
     changes: list[Change] = field(default_factory=list)
     stats: SvgDiffStats = field(default_factory=SvgDiffStats)
     error: str | None = None
+    summary: str = ""  # one line about what a comparison without drawing covers (parts, sheets, ...)
 
     @property
     def identical(self) -> bool:
@@ -151,6 +152,7 @@ def _render_text_viewer(report: FileReport, old: tuple[str, ...], new: tuple[str
     meta = (
         f"{html.escape(report.status)} &middot; <b class='add'>+{counts['added']}</b> <b class='rem'>&minus;{counts['removed']}</b> "
         f"<b class='chg'>~{counts['changed']}</b> items"
+        + (f" &middot; {html.escape(report.summary)}" if report.summary else "")
     )
     return (
         template.replace("__TITLE__", html.escape(report.label))
@@ -160,6 +162,12 @@ def _render_text_viewer(report: FileReport, old: tuple[str, ...], new: tuple[str
         .replace("__CHANGES__", _changes_html(report.changes))
         .replace("__TEXT__", _text_diff_html(old, new))
     )
+
+
+def compose_text_report(label: str, status: str, changes: list[Change], old: tuple[str, ...], new: tuple[str, ...], summary: str = "") -> tuple[FileReport, str]:
+    """A page for a comparison that has no drawing: the change list next to a unified text diff (see bomdiff)."""
+    report = FileReport(label, _STATUS.get(status, status), changes=changes, summary=summary)
+    return report, _render_text_viewer(report, old, new)
 
 
 def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path:

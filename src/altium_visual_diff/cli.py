@@ -446,6 +446,112 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return _generate(entries, Path(args.out) if args.out else _run_dir(_default_out("altium-diff")), subtitle, args.no_open, _default_out("altium-diff-cache"))
 
 
+def _bom_sides(args: argparse.Namespace):
+    """(vcs, root, old side, new side, output folder, cache folder) of a bom-diff command line."""
+    from .bomdiff import Side
+
+    revs = list(args.revs)
+    if svnutil.detect_vcs() == "svn":
+        root = svnutil.find_wc_root()
+        if root is None:
+            raise svnutil.SvnError("Not inside a Subversion working copy.")
+        frm, to = svnutil.split_revs(revs)
+
+        def number(rev: str | None) -> str | None:
+            if rev is None:
+                return None
+            rev = svnutil.normalize_rev(rev)
+            return rev if rev.isdigit() or rev in ("BASE", "HEAD") else svnutil.resolve_rev(root, rev)
+
+        state = svnutil.state_dir(root)
+        return "svn", root, Side("svn", root, number(frm)), Side("svn", root, number(to)), state / "altium-diff", state / "altium-diff-cache"
+
+    root = repo_root()
+    if len(revs) == 1 and ".." in revs[0]:
+        left, _, right = revs[0].partition("..")
+        revs = [left or "HEAD", right or "HEAD"]
+    if len(revs) > 2:
+        raise GitError("Give at most two revisions.")
+    old, new = (revs[0] if revs else "HEAD"), (revs[1] if len(revs) == 2 else None)
+    return "git", root, Side("git", root, old), Side("git", root, new), git_dir() / "altium-diff", git_dir() / "altium-diff-cache"
+
+
+def cmd_bom_diff(args: argparse.Namespace) -> int:
+    """Compare the bill of materials of a project (or of every project below a folder) between two revisions."""
+    from . import bomdiff
+    from .report import compose_text_report
+
+    vcs, root, old_side, new_side, base, cache_root = _bom_sides(args)
+    root = Path(root).resolve()
+    targets = args.paths or ["."]
+    projects: list[str] = []
+    for target in targets:
+        path = Path(target).resolve()
+        try:
+            rel = path.relative_to(root).as_posix()
+        except ValueError:
+            raise GitError(f"{target} is outside the working copy {root}")
+        if path.suffix.lower() == ".prjpcb":
+            projects.append(rel)
+            continue
+        if path.is_file():  # e.g. a document picked in the repository browser: look at the project folder around it
+            rel = Path(rel).parent.as_posix()
+        projects += old_side.project_files(rel) + new_side.project_files(rel)
+    projects = sorted(set(projects), key=str.casefold)
+    if not projects:
+        print("No Altium project (.PrjPcb) found.")
+        return 0
+
+    out_dir = Path(args.out) if args.out else _run_dir(base)
+    _prepare_out_dir(out_dir)
+    _write_theme(out_dir)
+    cache = ReportCache.open(cache_root)
+    reports: list[FileReport] = []
+    for project in projects:
+        label = f"{project} (BOM)"
+        print(f"[{len(reports) + 1}] {label} ...", file=sys.stderr, flush=True)
+        try:
+            old_in, new_in = bomdiff.gather(old_side, project), bomdiff.gather(new_side, project)
+            if old_in.project is None and new_in.project is None:
+                continue
+            status = "A" if old_in.project is None else ("D" if new_in.project is None else "M")
+            key = make_key(label, status, project + "|bom", old_in.digest, new_in.digest) if cache else None
+            hit = cache.load(key) if key else None
+            if hit is not None:
+                print("    cached", file=sys.stderr, flush=True)
+                report, page = hit
+            else:
+                old_bom = bomdiff.build_bom(old_in) if old_in.project is not None else None
+                new_bom = bomdiff.build_bom(new_in) if new_in.project is not None else None
+                for side, bom in ((old_side, old_bom), (new_side, new_bom)):
+                    if bom is not None and bom.missing:
+                        print(f"    {side.label}: sheets not found: {', '.join(bom.missing)}", file=sys.stderr)
+                report, page = compose_text_report(
+                    label, status, bomdiff.compare(old_bom, new_bom) + bomdiff.bomdoc_changes(old_in, new_in),
+                    bomdiff.text_of(old_bom) if old_bom else (), bomdiff.text_of(new_bom) if new_bom else (),
+                    bomdiff.summary(old_bom, new_bom),
+                )
+                if cache and key:
+                    cache.store(key, report, page)
+            reports.append(write_file_report(report, page, len(reports) + 1, out_dir))
+        except NotAltiumError as exc:
+            print(f"    skipped: {exc}", file=sys.stderr)
+        except Exception as exc:  # one project that cannot be read must not hide the others
+            print(f"    error: {exc}", file=sys.stderr)
+            reports.append(build_error_report(label, "M", str(exc), len(reports) + 1, out_dir))
+    subtitle = f"BOM: {old_side.label} -> {new_side.label}"
+    index = write_index(reports, out_dir, subtitle)
+    if not reports:
+        print("No Altium project found.")
+        return 0
+    if all(r.identical for r in reports):
+        for r in reports:
+            print(f"{r.label}: no differences")
+        return 0
+    _open(out_dir / reports[0].page if len(reports) == 1 else index, args.no_open)
+    return 0
+
+
 def cmd_difftool(args: argparse.Namespace) -> int:
     shown = args.merged or args.remote
     if candidate_kind(shown) is None and candidate_kind(args.remote) is None and candidate_kind(args.local) is None and not any(
@@ -508,6 +614,12 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("revs", nargs="*", help="revisions, e.g. HEAD~1 or main..feature; put paths after --")
     diff.set_defaults(func=cmd_diff, paths=[])
 
+    bom = sub.add_parser("bom-diff", help="compare the bill of materials of a project between two revisions (paths after --)")
+    bom.add_argument("--out", help="output directory (default: a new folder under <git-dir>/altium-diff for each run)")
+    bom.add_argument("--no-open", action="store_true", help="do not open the report in a browser")
+    bom.add_argument("revs", nargs="*", help="revisions: none = HEAD (BASE for Subversion) vs the working tree, one = it vs the working tree, two = between them")
+    bom.set_defaults(func=cmd_bom_diff, paths=[])
+
     textdiff = sub.add_parser("textdiff", help="text form diff of changed documents (accepts the same revisions as diff; used for Subversion)")
     textdiff.add_argument("--cached", "--staged", action="store_true")
     textdiff.add_argument("revs", nargs="*")
@@ -551,11 +663,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     paths: list[str] = []
-    if argv and argv[0] in ("diff", "textdiff") and "--" in argv:
+    if argv and argv[0] in ("diff", "textdiff", "bom-diff") and "--" in argv:
         split = argv.index("--")
         argv, paths = argv[:split], argv[split + 1 :]
     args = build_parser().parse_args(argv)
-    if args.command == "diff":
+    if args.command in ("diff", "bom-diff"):
         args.paths = paths
     prefix = os.environ.get("GIT_PREFIX")
     if prefix:

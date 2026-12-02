@@ -216,7 +216,7 @@ def test_every_diff_gets_its_own_report_folder_and_old_ones_are_pruned(repo, mon
     (repo / "board.PrjPcb").write_bytes(project("Other.SchDoc", "A.SchDoc"))
     assert cli.main(["diff", "--no-open", "HEAD"]) == 0
 
-    runs = sorted(p for p in base.iterdir() if p.is_dir())
+    runs = sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: (p / "index.html").stat().st_mtime_ns)
     assert len(runs) == 2
     # the first report is still complete, with its own file list and its own content
     for folder in runs:

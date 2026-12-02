@@ -43,6 +43,7 @@ _FRIENDLY = {
 }
 _ID_KEYS = ("DocumentPath", "Name", "Description", "FileName", "Path", "DocumentName")
 _BOM_NOISE = {"FILENAME", "DATE", "TIME"}  # rewritten on every save of the BOM
+_PART_CHOICE_NOISE = {"AVAILABLEQUANTITY", "LASTUPDATEDAT", "LASTUPDATED", "PRICECOUNT"}  # supplier data refreshed whenever the BOM is opened online
 
 
 def text_kind(path: str | Path) -> str | None:
@@ -277,7 +278,7 @@ def _bom_snapshot(records: list[dict[str, str]]) -> dict:
         elif kind == "PartChoice":
             who = fields.get("SUPPLIER") or fields.get("SUPPLIERSOURCE") or fields.get("PARTCHOICETYPE") or "?"
             number = fields.get("SUPPLIERPARTNO") or fields.get("MANUFACTURERPARTNO") or fields.get("CIIVAID") or "?"
-            table.add("Part choices", f"{owner_key or '(no component)'} \u203a {who} {number}", dict(fields))
+            table.add("Part choices", f"{owner_key or '(no component)'} \u203a {who} {number}", {k: v for k, v in fields.items() if k not in _PART_CHOICE_NOISE})
         elif kind == "PartChoiceGroups" and owner is not None:
             for k, v in fields.items():
                 owner_props[f"part choice groups {k.lower()}"] = v
