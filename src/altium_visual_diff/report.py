@@ -53,7 +53,21 @@ def build_file_report(
     return write_file_report(report, page, index, out_dir)
 
 
+REINSTALL_HINT = (
+    "The tool's installation looks incomplete or damaged (a library is missing). In Altium use Updates and Versions in the Git menu and "
+    "install the current version again, or run Install-AltiumVcs.ps1."
+)
+
+
+def explain_error(error: str) -> str:
+    """The error text, with what to do about it when it points at a broken installation rather than at the document."""
+    if "No module named" in error or "cannot import name" in error:
+        return f"{error}. {REINSTALL_HINT}"
+    return error
+
+
 def build_error_report(label: str, status: str, error: str, index: int, out_dir: Path) -> FileReport:
+    error = explain_error(error)
     report = FileReport(label, _STATUS.get(status, status), page=f"file-{index}.html", error=error)
     body = f"<p style='color:#b71c1c;font:14px sans-serif;padding:16px'>Could not render <b>{html.escape(label)}</b>: {html.escape(error)}</p>"
     (out_dir / report.page).write_text(f"<!DOCTYPE html><meta charset='utf-8'>{body}<p><a href='index.html'>back</a></p>", encoding="utf-8")

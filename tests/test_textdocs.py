@@ -251,3 +251,10 @@ def test_compare_two_files_outside_any_repository_labels_them_and_writes_a_repor
     assert "board.PrjPcb (v1 -&gt; v2)" in index          # same file name: the folders tell the two apart
     assert str(a) in index and str(b) in index              # the subtitle has the full paths
     assert "B.SchDoc" in (runs[0] / "file-1.html").read_text(encoding="utf-8")
+
+def test_a_missing_library_in_the_tool_is_reported_with_what_to_do(tmp_path):
+    from altium_visual_diff.report import build_error_report
+
+    report = build_error_report("a.PcbDoc", "M", "No module named 'altium_monkey.sch_compiled_design'", 1, tmp_path)
+    assert "Install-AltiumVcs.ps1" in report.error and "No module named" in report.error
+    assert "Install-AltiumVcs" not in build_error_report("a.PcbDoc", "M", "bad record", 2, tmp_path).error
