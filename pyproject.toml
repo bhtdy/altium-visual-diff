@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "altium-visual-diff"
-version = "0.3.1"
+version = "0.3.2"
 description = "Visual and textual diffs of Altium Designer files for Git (with Git LFS) and Subversion"
 readme = "README.md"
 requires-python = ">=3.12"
