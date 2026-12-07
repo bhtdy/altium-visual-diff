@@ -84,3 +84,23 @@ def test_without_the_git_diff_above_it_each_file_gets_a_report_of_its_own(repo, 
     monkeypatch.setattr(difftool, "parent_diff", lambda: None)
     assert call(repo, tmp_path, "a.PrjPcb", 1, 3, monkeypatch) == 0
     assert (tmp_path / "out" / "altium-difftool" / "a.PrjPcb" / "file-1.html").exists()
+
+
+def test_clean_deletes_the_reports_and_only_with_cache_the_caches(repo, capsys):
+    git = Path(run("git", "rev-parse", "--absolute-git-dir", cwd=repo).stdout.strip())
+    for name in ("altium-diff", "altium-difftool", "altium-diff-cache", "altium-render-cache"):
+        (git / name / "run-1").mkdir(parents=True)
+        (git / name / "run-1" / "file-1.html").write_text("x" * 1000)
+    (git / "config").read_text()   # git's own files are never touched
+
+    assert cli.main(["clean"]) == 0
+    out = capsys.readouterr().out
+    assert "Deleted 2 diff report folders" in out and "caches" not in out
+    assert not (git / "altium-diff").exists() and not (git / "altium-difftool").exists()
+    assert (git / "altium-diff-cache" / "run-1").exists() and (git / "altium-render-cache").exists()
+
+    assert cli.main(["clean", "--cache"]) == 0
+    out = capsys.readouterr().out
+    assert "no diff reports" in out and "Deleted the caches" in out
+    assert not (git / "altium-diff-cache").exists() and not (git / "altium-render-cache").exists()
+    assert (git / "config").exists() and (git / "HEAD").exists()

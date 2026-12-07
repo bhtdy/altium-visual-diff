@@ -616,6 +616,58 @@ def cmd_difftool(args: argparse.Namespace) -> int:
             session.call_done(*marks)
 
 
+def _tree_size(path: Path) -> tuple[int, int]:
+    """(bytes, files) below a folder."""
+    size = files = 0
+    for dirpath, _, names in os.walk(path):
+        for name in names:
+            try:
+                size += os.path.getsize(os.path.join(dirpath, name))
+                files += 1
+            except OSError:
+                pass
+    return size, files
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    """Delete the diff reports this tool generated for the repository (with --cache also the caches that make repeated diffs fast)."""
+    if svnutil.detect_vcs() == "svn":
+        root = svnutil.find_wc_root()
+        if root is None:
+            raise svnutil.SvnError("Not inside a Subversion working copy.")
+        base = svnutil.state_dir(root)
+    else:
+        base = git_dir()
+
+    def remove(name: str) -> tuple[int, int, int]:
+        """(entries, bytes, files left behind) of one folder that was removed."""
+        path = base / name
+        if not path.is_dir():
+            return 0, 0, 0
+        entries = sum(1 for _ in path.iterdir())
+        size, files = _tree_size(path)
+        shutil.rmtree(path, ignore_errors=True)
+        _, left = _tree_size(path) if path.exists() else (0, 0)
+        return entries, size, left
+
+    reports = [remove(name) for name in ("altium-diff", "altium-difftool")]
+    count, size, left = sum(r[0] for r in reports), sum(r[1] for r in reports), sum(r[2] for r in reports)
+    if count:
+        print(f"Deleted {count} diff report folder{'s' if count != 1 else ''} ({size / 1048576:.1f} MB) from {base}.")
+    else:
+        print("There are no diff reports to delete.")
+    if args.cache:
+        caches = [remove(name) for name in ("altium-diff-cache", "altium-render-cache")]
+        cache_size, cache_left = sum(c[1] for c in caches), sum(c[2] for c in caches)
+        left += cache_left
+        print(f"Deleted the caches ({cache_size / 1048576:.1f} MB); the next diffs take longer while they are rebuilt." if cache_size else "There were no caches to delete.")
+    if left:
+        print(f"{left} file{'s' if left != 1 else ''} could not be deleted (still open in a browser?).")
+    if count:
+        print("Report pages that are still open in a browser stop working.")
+    return 0
+
+
 def cmd_register(args: argparse.Namespace) -> int:
     """Make `git altium ...` work in every repo without putting anything on PATH."""
     git("config", "--global", "alias.altium", f"!{_tool_command()}")
@@ -698,6 +750,10 @@ def build_parser() -> argparse.ArgumentParser:
     tc = sub.add_parser("textconv", help="print a text summary of a document (used by git diff)")
     tc.add_argument("file")
     tc.set_defaults(func=cmd_textconv)
+
+    clean = sub.add_parser("clean", help="delete the diff reports generated for this repository")
+    clean.add_argument("--cache", action="store_true", help="also delete the caches (repeated diffs are slower until they are rebuilt)")
+    clean.set_defaults(func=cmd_clean)
 
     serve = sub.add_parser("serve", help="keep a warm worker process for local clients (the Altium extension starts it)")
     serve.add_argument("--idle-minutes", type=float, default=45.0, help="exit after this long without requests")

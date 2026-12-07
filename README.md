@@ -94,6 +94,9 @@ git difftool -t altium -y -- "*.SchDoc" "*.PcbDoc"
 git diff                      # textual summaries of Altium files
 ```
 
+`altium-visual-diff clean [--cache]` deletes the reports generated for the repository (they live in the git directory, or for Subversion in
+`%LOCALAPPDATA%\AltiumVcs\svn\<id>`, so `git clean` does not touch them); `--cache` also deletes the caches.
+
 `git difftool` starts the tool once per file. Calls that belong to one run share a single report: the first one finds the `git diff` that
 difftool started (its arguments say which files will be compared), lists all the Altium files in one `index.html`, opens it once and keeps
 it up to date, with each file marked *waiting*, *preparing the diff* or done (the page reloads itself until the last file is finished).
