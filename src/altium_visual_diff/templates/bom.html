@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<script src="theme.js"></script>
+<script>__THEME_BOOT__</script>
+<style>
+__THEME_CSS__
+  :root { --redline: #d32f2f; --row-add: rgba(211, 47, 47, .07); --row-head: #e9eef5; }
+  :root[data-theme="dark"] { --redline: #ff6b6b; --row-add: rgba(255, 107, 107, .10); --row-head: #3f4650; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); }
+  body { display: flex; flex-direction: column; }
+  header { padding: 6px 12px; background: var(--header); color: var(--header-text); display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header a { color: var(--link); }
+  .meta { color: var(--header-muted); }
+  .meta b.add { color: #66bb6a; } .meta b.rem { color: #ef5350; } .meta b.chg { color: #ffa726; }
+  button { font: inherit; padding: 1px 8px; border: 1px solid var(--btn-border); background: var(--btn); color: var(--text); border-radius: 3px; cursor: pointer; }
+  button:hover { background: var(--btn-hover); }
+  .bar { padding: 6px 12px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--panel); }
+  .bar label { cursor: pointer; user-select: none; }
+  .legend { color: var(--muted); }
+  #wrap { flex: 1; overflow: auto; background: var(--canvas); }
+  table { border-collapse: collapse; width: 100%; }
+  th { position: sticky; top: 0; background: var(--row-head); text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 7px 10px; border-bottom: 2px solid var(--accent); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--row-line); vertical-align: top; }
+  td.designators { min-width: 220px; } td.quantity { white-space: nowrap; } td.mpn, td.spn, td.item { white-space: nowrap; }
+  del, .old { color: var(--redline); text-decoration: line-through; }
+  ins, .new { color: var(--redline); text-decoration: none; }
+  .arrow { color: var(--redline); font-weight: 700; }
+  tr.added, tr.removed { background: var(--row-add); }
+  body.changes-only tr.same { display: none; }
+  .none { padding: 24px 12px; color: var(--faint); font-style: italic; }
+</style>
+</head>
+<body class="changes-only">
+<header>
+  <h1>__TITLE__</h1>
+  <span class="meta">__META__</span>
+  <a href="index.html">&larr; all files</a>
+  <span style="margin-left:auto"><button id="themeBtn" title="Switch between the dark and light theme">Dark / light</button></span>
+</header>
+<div class="bar">
+  <label><input type="checkbox" id="showSame"> Show unchanged lines</label>
+  <span class="legend"><span class="old">removed or replaced</span> &nbsp; <span class="arrow">&rarr;</span> &nbsp; <span class="new">added or new value</span></span>
+</div>
+<div id="wrap">__TABLE__</div>
+<script>
+document.getElementById('themeBtn').onclick = function () {
+  var root = document.documentElement;
+  var dark = root.dataset.theme !== 'dark';
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.canvas = dark ? 'dark' : 'light';
+};
+document.getElementById('showSame').onchange = function () {
+  document.body.classList.toggle('changes-only', !this.checked);
+};
+</script>
+</body>
+</html>

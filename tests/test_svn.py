@@ -164,4 +164,4 @@ def test_bom_diff_compares_the_projects_bom_between_revisions_and_against_the_pr
     local = tmp_path / "local"
     assert cli.main(["bom-diff", "--no-open", "--out", str(local), "--", "board.PrjPcb"]) == 0
     page = (local / "file-1.html").read_text(encoding="utf-8")
-    assert "Components (1)" in page and "C1" in page and "2 -&gt; 1 parts" in page
+    assert "<del>" in page and "C1" in page and "2 -&gt; 1 parts" in page

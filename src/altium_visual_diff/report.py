@@ -170,6 +170,46 @@ def compose_text_report(label: str, status: str, changes: list[Change], old: tup
     return report, _render_text_viewer(report, old, new)
 
 
+def _segments_html(segments: list[tuple[str, str]]) -> str:
+    out = []
+    for text, kind in segments:
+        shown = html.escape(text)
+        out.append({"old": f"<del>{shown}</del>", "new": f"<ins>{shown}</ins>", "arrow": f"<span class='arrow'>{shown}</span>"}.get(kind, shown))
+    return "".join(out)
+
+
+def _bom_table_html(rows: list) -> str:
+    from .bomdiff import COLUMNS
+
+    head = "".join(f"<th>{html.escape(name)}</th>" for _, name in COLUMNS)
+    body = []
+    for row in rows:
+        cells = "".join(f"<td class='{key}'>{_segments_html(row.cells[key])}</td>" for key, _ in COLUMNS)
+        body.append(f"<tr class='{row.status}'>{cells}</tr>")
+    if not rows:
+        return "<p class='none'>Neither side has any bill of materials lines.</p>"
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
+def compose_bom_report(label: str, status: str, rows: list, changes: list[Change], summary: str = "") -> tuple[FileReport, str]:
+    """The redline page of a BOM comparison: one table, a line per BOM line, old values struck through in red before the new ones."""
+    report = FileReport(label, _STATUS.get(status, status), changes=changes, summary=summary)
+    counts = {a: sum(r.status == a for r in rows) for a in ("added", "removed", "changed")}
+    meta = (
+        f"{html.escape(report.status)} &middot; <b class='add'>+{counts['added']}</b> <b class='rem'>&minus;{counts['removed']}</b> "
+        f"<b class='chg'>~{counts['changed']}</b> lines" + (f" &middot; {html.escape(summary)}" if summary else "")
+    )
+    template = resources.files("altium_visual_diff").joinpath("templates/bom.html").read_text(encoding="utf-8")
+    page = (
+        template.replace("__TITLE__", html.escape(label))
+        .replace("__META__", meta)
+        .replace("__THEME_BOOT__", THEME_BOOT)
+        .replace("__THEME_CSS__", _theme_css())
+        .replace("__TABLE__", _bom_table_html(rows))
+    )
+    return report, page
+
+
 def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path:
     rows = []
     for r in reports:

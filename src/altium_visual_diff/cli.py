@@ -479,7 +479,7 @@ def _bom_sides(args: argparse.Namespace):
 def cmd_bom_diff(args: argparse.Namespace) -> int:
     """Compare the bill of materials of a project (or of every project below a folder) between two revisions."""
     from . import bomdiff
-    from .report import compose_text_report
+    from .report import compose_bom_report
 
     vcs, root, old_side, new_side, base, cache_root = _bom_sides(args)
     root = Path(root).resolve()
@@ -526,11 +526,8 @@ def cmd_bom_diff(args: argparse.Namespace) -> int:
                 for side, bom in ((old_side, old_bom), (new_side, new_bom)):
                     if bom is not None and bom.missing:
                         print(f"    {side.label}: sheets not found: {', '.join(bom.missing)}", file=sys.stderr)
-                report, page = compose_text_report(
-                    label, status, bomdiff.compare(old_bom, new_bom) + bomdiff.bomdoc_changes(old_in, new_in),
-                    bomdiff.text_of(old_bom) if old_bom else (), bomdiff.text_of(new_bom) if new_bom else (),
-                    bomdiff.summary(old_bom, new_bom),
-                )
+                rows = bomdiff.compare(old_bom, new_bom)
+                report, page = compose_bom_report(label, status, rows, bomdiff.changes_of(rows), bomdiff.summary(old_bom, new_bom))
                 if cache and key:
                     cache.store(key, report, page)
             reports.append(write_file_report(report, page, len(reports) + 1, out_dir))
