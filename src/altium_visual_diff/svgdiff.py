@@ -262,7 +262,7 @@ def apply_layer_colors(root: ET.Element) -> int:
     return fixed
 
 
-_KEEP_DATA = {"data-primitive", "data-net", "data-component", "data-pad-designator"}
+_KEEP_DATA = {"data-primitive", "data-net", "data-component", "data-pad-designator", "data-polygon"}
 
 
 def _slim(root: ET.Element) -> None:

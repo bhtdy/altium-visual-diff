@@ -61,6 +61,7 @@ __THEME_CSS__
   .mode-old .gad-add, .mode-new .gad-rem { display: none; }
   #markers rect { fill: rgba(255,152,0,.08); stroke: #ff9800; stroke-width: 1.5px; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
   #markers.hidden { display: none; }
+  #stage.no-polygons [data-polygon] { display: none; }
   #markers rect.current { stroke: #1976d2; fill: rgba(25,118,210,.10); stroke-dasharray: none; }
 </style>
 </head>
@@ -86,6 +87,7 @@ __THEME_CSS__
     <button id="flip" title="b: view the board from the other side (mirrored), so the bottom overlay reads correctly" hidden>Flip board</button>
   </div>
   <div class="group"><label><input type="checkbox" id="showMarkers" checked> Highlight changed areas</label></div>
+  <div class="group" id="polygonsGroup" hidden><label title="Polygon pours (copper fills) can cover most of a board; untick to see only the other changes"><input type="checkbox" id="showPolygons" checked> Polygon pours</label></div>
   <div class="group" id="colorsGroup" hidden><label><input type="checkbox" id="layerColors"> Layer colours in Diff mode</label></div>
   <div class="group legend"><span style="background:#e5173f"></span>removed<span style="background:#00a63c"></span>added<span style="background:#bbb"></span>unchanged</div>
 </div>
@@ -226,6 +228,16 @@ __THEME_CSS__
   }
   document.getElementById('next').onclick = () => goTo(current + 1);
   document.getElementById('prev').onclick = () => goTo(current - 1);
+  // Polygon pours: elements the renderer tagged data-polygon. Hidden elements have no box, so the change clusters are rebuilt without them.
+  if (svg.querySelector('[data-polygon]')) {
+    document.getElementById('polygonsGroup').hidden = false;
+    document.getElementById('showPolygons').onchange = e => {
+      stage.classList.toggle('no-polygons', !e.target.checked);
+      markers.replaceChildren();
+      current = -1;
+      computeClusters();
+    };
+  }
   document.getElementById('showMarkers').onchange = e => markers.classList.toggle('hidden', !e.target.checked);
 
   // --- layers (PCB): the list is the draw order, top row = drawn last (in front); drag rows to reorder

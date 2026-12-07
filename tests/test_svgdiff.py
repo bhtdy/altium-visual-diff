@@ -70,3 +70,9 @@ def test_reencoded_identical_image_is_not_a_change():
 def test_different_image_pixels_are_a_change():
     _, stats = diff_svg(_image_svg(_png_href(9)), _image_svg(_png_href(9, (200, 0, 0))))
     assert (stats.added, stats.removed) == (1, 1)
+
+
+def test_polygon_pour_elements_keep_their_polygon_tag_so_the_viewer_can_hide_them():
+    tag = lambda svg: svg.replace("<line ", '<line data-polygon="3" data-layer-id="1" ')
+    svg, _ = diff_svg(tag(OLD), tag(NEW))
+    assert svg.count('data-polygon="3"') == 3 and "data-layer-id" not in svg

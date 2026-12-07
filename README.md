@@ -13,6 +13,8 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   to reorder, "Reset order" restores the Altium-style default, where overlays are drawn over copper). "Flip board" (`b`)
   mirrors the board to view it from the bottom so the bottom overlay reads correctly (and bottom layers are drawn in front),
   and "Layer colours in Diff mode" tints unchanged geometry with its layer colour instead of grey.
+  "Polygon pours" hides every polygon fill (solid regions and hatch tracks) when a pour buries the other changes; the change
+  markers and Prev/Next then skip them too.
 * **Object-level change lists** next to the drawing: components added/removed/moved/re-parametrised,
   net labels, ports, wires, PCB nets (track length, vias, pads), design rules.
 * **Project files, output jobs, BOMs and library packages** (`.PrjPcb`, `.OutJob`, `.BomDoc`, `.LibPkg`, `.PrjPcbStructure`,

@@ -2,7 +2,7 @@ import re
 
 from altium_monkey import AltiumPcbDoc
 
-from altium_visual_diff.altium import diff_snapshots, dump_snapshot, render_file, render_pair, sniff_kind
+from altium_visual_diff.altium import diff_snapshots, dump_snapshot, render_bytes, render_file, render_pair, sniff_kind
 from altium_visual_diff.svgdiff import diff_svg
 
 from helpers import make_pcb, make_sch
@@ -77,3 +77,15 @@ def test_dump_is_stable_and_sniffing_works(tmp_path):
     assert "[components]" in text and "R1" in text
     assert sniff_kind(path.read_bytes()) == "pcb"
     assert sniff_kind(make_sch(tmp_path / "a.SchDoc").read_bytes()) == "schematic"
+
+
+def test_primitives_of_a_polygon_pour_are_tagged_but_plane_edges_and_free_copper_are_not(tmp_path):
+    pcb = AltiumPcbDoc()
+    pcb.set_outline_rectangle_mils(0, 0, 2000, 1500)
+    for index, polygon in enumerate((3, 0xFFFE, 0xFFFF)):
+        track = pcb.add_track((200, 200 + 100 * index), (1000, 200 + 100 * index), width_mils=10)
+        track.polygon_index = polygon   # 3: a hatch track of polygon 3; 0xFFFE: edge of an internal plane; 0xFFFF: ordinary copper
+    path = tmp_path / "board.PcbDoc"
+    pcb.save(str(path))
+    svg = render_bytes(path.read_bytes(), "board.PcbDoc").svg
+    assert re.findall(r'data-polygon="(\d+)"', svg) == ["3"]
