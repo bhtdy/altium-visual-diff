@@ -1,11 +1,9 @@
-"""Bill of materials comparison of a project: the BOM that its schematics make up at two revisions, shown as a redline table.
+"""Bill of materials comparison of a project: the components its schematics make up at two revisions, shown as a redline table.
 
-The BOM is built from the schematic sheets a project file lists, read at each side (a revision or the working tree), with the columns
-of Altium's Check BOM: item number, name, description, designators, quantity, manufacturer and part number, supplier and part number.
-Components are grouped into BOM lines by item number, comment, footprint and description. The manufacturer comes from the part choices
-of the project's BOM document (.BomDoc), found by the supplier part number the sheet names, because the sheets only store suppliers.
-What is not modelled: variants (fitted / not fitted), channel designator expansion of repeated sheets, and what Altium looks up online
-when it opens the BOM (lifecycle, prices and stock are not stored in the project).
+The table has a row per component, keyed by designator, with the item number, name, description, manufacturer and manufacturer part
+number Altium's Check BOM lists. The manufacturer comes from the part choices of the project's BOM document (.BomDoc), found by the
+supplier part number the sheet names, because the sheets only store suppliers. What is not modelled: variants (fitted / not fitted),
+channel designator expansion of repeated sheets, and what Altium looks up online when it opens the BOM (lifecycle, prices and stock).
 """
 
 from __future__ import annotations
@@ -26,17 +24,14 @@ from .textdocs import _parse_ini, _parse_records, decode
 EXCLUDED_KINDS = {"GRAPHICAL", "STANDARD_NO_BOM", "NET_TIE_NO_BOM"}
 
 COLUMNS = (
+    ("designator", "Designator"),
     ("item", "Item Number"),
     ("name", "Name"),
     ("description", "Description"),
-    ("designators", "Designator"),
-    ("quantity", "Quantity"),
     ("manufacturer", "Manufacturer"),
     ("mpn", "Manufacturer Part Number"),
-    ("supplier", "Supplier"),
-    ("spn", "Supplier Part Number"),
 )
-_TEXT_FIELDS = [key for key, _ in COLUMNS if key not in ("designators", "quantity")]
+_TEXT_FIELDS = [key for key, _ in COLUMNS if key != "designator"]
 
 # A cell is a list of (text, kind) segments; kind is "" (unchanged), "old" (struck through, red), "new" (red) or "arrow".
 Segments = list[tuple[str, str]]
@@ -140,7 +135,6 @@ def gather(side: Side, project_rel: str) -> Inputs:
 @dataclass
 class Bom:
     components: dict[str, dict] = field(default_factory=dict)   # designator -> column values
-    lines: dict[tuple, dict] = field(default_factory=dict)      # (item, name, footprint, description) -> column values + "designator list"
     sheets: int = 0
     missing: list[str] = field(default_factory=list)            # sheets the project lists that could not be read
     skipped: int = 0                                           # components that are not part of a BOM
@@ -261,12 +255,13 @@ def build_bom(inputs: Inputs) -> Bom:
                 bom.skipped += 1
                 continue
             params = {k: v for k, v in c["params"].items() if v.strip()}
+            made = sourcing(c["library reference"], params, choices)
             values = {
                 "item": resolve(params.get("Item Number", ""), params, project),
                 "name": resolve(params.get("Comment") or c["library reference"], params, project),
                 "description": resolve(c["description"] or params.get("Description", ""), params, project),
-                "footprint": c["footprint"],
-                **{k: resolve(v, params, project) for k, v in sourcing(c["library reference"], params, choices).items()},
+                "manufacturer": resolve(made["manufacturer"], params, project),
+                "mpn": resolve(made["mpn"], params, project),
             }
             designator = c["designator"]
             base, n = designator, 2
@@ -274,17 +269,6 @@ def build_bom(inputs: Inputs) -> Bom:
                 designator = f"{base} ({n})"
                 n += 1
             bom.components[designator] = values
-
-    groups: dict[tuple, list[str]] = {}
-    for designator, values in bom.components.items():
-        groups.setdefault((values["item"], values["name"], values["footprint"], values["description"]), []).append(designator)
-    for key, designators in groups.items():
-        members = sorted(designators, key=natural)
-        line = {"designators": members, "quantity": str(len(members))}
-        for name in _TEXT_FIELDS:
-            distinct = sorted({bom.components[d][name] for d in members if bom.components[d][name]}, key=natural)
-            line[name] = ", ".join(distinct)
-        bom.lines[key] = line
     return bom
 
 
@@ -300,13 +284,17 @@ class Row:
     details: list[str] = field(default_factory=list)   # what differs, in words (for the index page and the cache)
 
 
+_COMPANY_SUFFIX = re.compile(r"[\s,.]+(group|inc|corp|corporation|co|company|ltd|llc|gmbh)\b\.?$", re.IGNORECASE)
+
+
 def _same(key: str, old: str, new: str) -> bool:
-    if key == "supplier":   # "Digi-Key" in a sheet and "DigiKey" in the part choices are one supplier
-        return re.sub(r"[^a-z0-9]", "", old.lower()) == re.sub(r"[^a-z0-9]", "", new.lower())
+    if key == "manufacturer":   # "Yageo" and "Yageo Group" are one manufacturer
+        fold = lambda s: _COMPANY_SUFFIX.sub("", s.strip()).casefold()
+        return fold(old) == fold(new)
     return old == new
 
 
-def _scalar(old: str, new: str, same: bool | None = None) -> Segments:
+def _scalar(old: str, new: str, same: bool = False) -> Segments:
     if old == new or same:
         return [(new, "")] if new else []
     if not old:
@@ -316,95 +304,32 @@ def _scalar(old: str, new: str, same: bool | None = None) -> Segments:
     return [(old, "old"), (" \u2192 ", "arrow"), (new, "new")]
 
 
-def _compress(names: list[tuple[str, str]]) -> Segments:
-    """Designators in natural order with their kinds, joined with commas; runs like D1, D2, D3 of one kind become D1-D3."""
-    items: list[tuple[str, str]] = []   # (text, kind)
-    i = 0
-    split = [(re.match(r"^(.*?)(\d+)$", n), kind) for n, kind in names]
-    while i < len(names):
-        j = i
-        match, kind = split[i]
-        while (
-            match is not None and j + 1 < len(names) and split[j + 1][0] is not None and split[j + 1][1] == kind
-            and split[j + 1][0].group(1) == match.group(1) and int(split[j + 1][0].group(2)) == int(split[j][0].group(2)) + 1
-        ):
-            j += 1
-        items.append((f"{names[i][0]}-{names[j][0]}" if j > i else names[i][0], kind))
-        i = j + 1
-    out: Segments = []
-    for index, (text, kind) in enumerate(items):
-        if index:   # the comma belongs to a struck run when both neighbours are struck, so the strike line is not broken
-            out.append((", ", kind if items[index - 1][1] == kind else ""))
-        out.append((text, kind))
-    merged: Segments = []
-    for text, kind in out:
-        if merged and merged[-1][1] == kind:
-            merged[-1] = (merged[-1][0] + text, kind)
-        else:
-            merged.append((text, kind))
-    return merged
-
-
-def _designators(old: list[str], new: list[str], whole: str = "") -> Segments:
-    both = set(old) & set(new)
-    names = sorted(set(old) | set(new), key=natural)
-    return _compress([(n, whole if whole else ("" if n in both else "old" if n in old else "new")) for n in names])
-
-
-def _row(old: dict | None, new: dict | None) -> Row:
-    shown = new or old
+def _row(designator: str, old: dict | None, new: dict | None) -> Row:
+    names = dict(COLUMNS)
     if old is None or new is None:
         kind = "new" if old is None else "old"
-        cells = {key: ([(shown[key], kind)] if shown[key] else []) for key in _TEXT_FIELDS}
-        cells["quantity"] = [(shown["quantity"], kind)]
-        cells["designators"] = _designators([], shown["designators"], kind) if old is None else _designators(shown["designators"], [], kind)
-        status = "added" if old is None else "removed"
-        details = []
+        values = new or old
+        cells = {"designator": [(designator, kind)], **{key: ([(values[key], kind)] if values[key] else []) for key in _TEXT_FIELDS}}
+        status, details = ("added" if old is None else "removed"), []
     else:
-        cells = {key: _scalar(old[key], new[key], _same(key, old[key], new[key])) for key in _TEXT_FIELDS}
-        cells["quantity"] = _scalar(old["quantity"], new["quantity"])
-        cells["designators"] = _designators(old["designators"], new["designators"])
-        names = dict(COLUMNS)
-        details = [f"{names[key]}: {old[key] or '(none)'} -> {new[key] or '(none)'}" for key in (*_TEXT_FIELDS, "quantity") if not _same(key, old[key], new[key])]
-        added, removed = sorted(set(new["designators"]) - set(old["designators"]), key=natural), sorted(set(old["designators"]) - set(new["designators"]), key=natural)
-        if added:
-            details.append("designators added: " + ", ".join(added))
-        if removed:
-            details.append("designators removed: " + ", ".join(removed))
+        cells = {"designator": [(designator, "")], **{key: _scalar(old[key], new[key], _same(key, old[key], new[key])) for key in _TEXT_FIELDS}}
+        details = [f"{names[key]}: {old[key] or '(none)'} -> {new[key] or '(none)'}" for key in _TEXT_FIELDS if not _same(key, old[key], new[key])]
         status = "changed" if details else "same"
-    label = f"{', '.join(shown['designators'])}  {shown['name']}"
-    return Row(status, cells, natural(shown["designators"][0]) if shown["designators"] else [], label, details)
+    return Row(status, cells, natural(designator), f"{designator}  {(new or old)['name']}", details)
 
 
 def compare(old: Bom | None, new: Bom | None) -> list[Row]:
-    """The BOM lines of both sides as rows: the lines are paired by their full key, then by item number, then by name and description."""
+    """One row per component, by designator; a part that was swapped is one row with the old values struck out before the new ones."""
     old, new = old or Bom(), new or Bom()
-    old_left, new_left = dict(old.lines), dict(new.lines)
-    pairs: list[tuple[dict | None, dict | None]] = []
-
-    def pair_by(key_of) -> None:
-        index: dict = {}
-        for key, line in new_left.items():
-            if key_of(key, line):
-                index.setdefault(key_of(key, line), []).append(key)
-        for key in list(old_left):
-            wanted = key_of(key, old_left[key])
-            if wanted and index.get(wanted):
-                match = index[wanted].pop(0)
-                pairs.append((old_left.pop(key), new_left.pop(match)))
-
-    pair_by(lambda key, line: key)
-    pair_by(lambda key, line: ("item", key[0]) if key[0] else None)
-    pair_by(lambda key, line: ("name", key[1], key[3]))
-    pairs += [(line, None) for line in old_left.values()] + [(None, line) for line in new_left.values()]
-    return sorted((_row(a, b) for a, b in pairs), key=lambda row: row.sort)
+    designators = sorted(old.components.keys() | new.components.keys(), key=natural)
+    return [_row(d, old.components.get(d), new.components.get(d)) for d in designators]
 
 
 def changes_of(rows: list[Row]) -> list[Change]:
-    """One change per differing BOM line, for the index page and the cache (the table itself carries the detail)."""
-    return [Change("BOM lines", row.status, row.label, row.label, row.details) for row in rows if row.status != "same"]
+    """One change per differing component, for the index page and the cache (the table itself carries the detail)."""
+    return [Change("Components", row.status, row.label, row.label, row.details) for row in rows if row.status != "same"]
 
 
 def summary(old: Bom | None, new: Bom | None) -> str:
     old, new = old or Bom(), new or Bom()
-    return f"{old.parts} -> {new.parts} parts, {len(old.lines)} -> {len(new.lines)} BOM lines"
+    return f"{old.parts} -> {new.parts} parts"

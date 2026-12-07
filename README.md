@@ -21,18 +21,18 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   name, BOM components by unique id with their parameters split out, part choices by supplier and part number, BOM columns with their
   widths. The page lists what was added, removed or changed with old and new values, next to the text diff. Values that are rewritten on
   every save (the BOM date and file name) are ignored. Git already detects renames of these files, so they are not paired by content.
-* **Project BOM diff** (`bom-diff [revision | A..B] [project | folder]`): a redline table of the bill of materials of every project in the
-  folder, with the columns of Altium's Check BOM: item number, name, description, designators, quantity, manufacturer and part number,
-  supplier and part number. A changed value shows the old one struck through in red, an arrow and the new one (`CC0805-OLD` &rarr;
-  `CC0805-NEW`); designators are listed as ranges (`D1-D6, D12`) with the removed ones struck through and the added ones in red; a
-  new or dropped line is a whole red row. Unchanged lines are hidden until *Show unchanged lines* is ticked. The BOM is built from the
-  project's schematic sheets (`.SchDoc` and `.Sch`), grouped by item number, comment, footprint and description; `=Parameter` and
-  `=ProjectNum+'-01-'+ProjectRev` item numbers and comments are resolved from the component and project parameters. Graphical and "no BOM"
-  parts are left out, mechanical ones are listed like Altium does. The sheets only name suppliers, so the manufacturer and its part number
-  come from the part choices in the project's `.BomDoc`, found by the supplier part number. With no revision the pristine copy (HEAD,
-  or BASE in Subversion) is compared with the working tree. Limits: no assembly variants (fitted / not fitted), no expansion of repeated
-  sheets or channels, and no lifecycle, prices or stock (Altium looks those up online and does not store them in the project); the
-  supplier shown is the one the sheet lists first, which need not be the one Altium picks when it prices the BOM.
+* **Project BOM diff** (`bom-diff [revision | A..B] [project | folder]`): a redline table of the components of every project in the
+  folder, one row per designator (column 1) with the item number, name, description, manufacturer and manufacturer part number. A changed
+  value shows the old one struck through in red, an arrow and the new one in green (`CC0805-OLD` &rarr; `CC0805-NEW`), so a swapped part
+  is one row; a new component is a green row, a removed one a red struck-through row. Unchanged components are hidden until *Show
+  unchanged lines* is ticked, and the columns can be resized by dragging the edge of a heading. The BOM is built from the project's
+  schematic sheets (`.SchDoc` and `.Sch`); `=Parameter` and `=ProjectNum+'-01-'+ProjectRev` item numbers and comments are resolved from the
+  component and project parameters. Graphical and "no BOM" parts are left out, mechanical ones are listed like Altium does. The sheets only
+  name suppliers, so the manufacturer and its part number come from the part choices in the project's `.BomDoc`, found by the supplier part
+  number (a part that is not in the BomDoc yet shows no manufacturer until the BomDoc is updated in Altium). "Yageo" and "Yageo Group" count
+  as one manufacturer. With no revision the pristine copy (HEAD, or BASE in Subversion) is compared with the working tree. Limits: no
+  assembly variants (fitted / not fitted), no expansion of repeated sheets or channels, and no lifecycle, prices or stock (Altium looks those
+  up online and does not store them in the project).
 * **Re-saved libraries show only real changes.** Altium rewrites a whole library when one component changes: records come back in a different order, per-save ids (`UniqueID`, `IndexInSheet`, GUIDs) change, the font table is renumbered (`FontID=14` becomes `4` for the same font), and newer versions add a `PinVerticalMarginData` stream to every symbol. A component whose stored records are identical once those are ignored (and compared without regard to order) is not listed at all, and the object lists of the ones that remain name records by content (`Parameter Item Number`, `pad @ x=… y=…`), never by random id or position. Ignored: record order, `UniqueID`, `IndexInSheet`, `PrimitiveIndex`, GUIDs, format and reserved/padding bytes, 3D model ids and checksums, string-table indexes, the part last shown, and an all-zero pin margin stream. The list of changed components of a library pair is cached.
 * **Rename tracking**: Altium files are compressed binaries (and LFS pointers), so git rarely detects renames. A deleted
   and an added document of the same kind are paired as a rename when they contain mostly the same components and nets

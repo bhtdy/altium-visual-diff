@@ -62,54 +62,43 @@ def test_a_projects_bom_is_built_from_the_sheets_it_lists_at_a_revision(repo):
     old, new = bom_of(repo, "HEAD~1"), bom_of(repo, "HEAD")
     assert sorted(old.components) == ["R1"] and sorted(new.components) == ["C1", "R1"]
     assert old.sheets == new.sheets == 1
-    # the synthetic parts share one comment (=Value) and no footprint, so they form one BOM line
-    (line,) = new.lines.values()
-    assert line["quantity"] == "2" and line["designators"] == ["C1", "R1"]
 
 
 def test_legacy_sch_sheets_are_read_too():
     assert bomdiff.sheets_of(project("PMU Aux.Sch", "x.PcbDoc", "..\\up\\other.SchDoc"), "a/p.PrjPcb")[0] == ["a/PMU Aux.Sch", "up/other.SchDoc"]
 
 
-def test_added_parts_show_in_the_designator_cell_and_the_quantity(repo):
-    (row,) = [r for r in bomdiff.compare(bom_of(repo, "HEAD~1"), bom_of(repo, "HEAD")) if r.status != "same"]
-    assert row.status == "changed"
-    assert row.cells["quantity"] == [("1", "old"), (" \u2192 ", "arrow"), ("2", "new")]
-    assert row.cells["designators"] == [("C1", "new"), (", R1", "")]
-    assert row.details == ["Quantity: 1 -> 2", "designators added: C1"]
+def test_an_added_part_is_a_whole_new_row_keyed_by_designator(repo):
+    rows = {r.cells["designator"][0][0]: r for r in bomdiff.compare(bom_of(repo, "HEAD~1"), bom_of(repo, "HEAD"))}
+    assert rows["R1"].status == "same" and rows["C1"].status == "added"
+    assert rows["C1"].cells["designator"] == [("C1", "new")]
+    assert [c.action for c in bomdiff.changes_of(list(rows.values()))] == ["added"]
 
 
-def test_a_changed_manufacturer_part_number_is_the_old_one_struck_out_then_an_arrow_then_the_new_one(monkeypatch):
-    old = bom_from(monkeypatch, [part("R1", **{"Item Number": "A-1", "Manufacturer Part Number 1": "OLD-1"})])
-    new = bom_from(monkeypatch, [part("R1", **{"Item Number": "A-1", "Manufacturer Part Number 1": "NEW-2"})])
+def test_a_swapped_part_is_one_row_with_every_changed_value_struck_out_then_an_arrow_then_the_new_one(monkeypatch):
+    old = bom_from(monkeypatch, [part("A1", **{"Item Number": "A-1", "Comment": "OLD", "Manufacturer Part Number 1": "OLD-1"})])
+    new = bom_from(monkeypatch, [part("A1", **{"Item Number": "A-2", "Comment": "NEW", "Manufacturer Part Number 1": "NEW-2"})])
     (row,) = bomdiff.compare(old, new)
+    assert row.status == "changed" and row.cells["designator"] == [("A1", "")]
     assert row.cells["mpn"] == [("OLD-1", "old"), (" \u2192 ", "arrow"), ("NEW-2", "new")]
-    assert row.cells["item"] == [("A-1", "")] and row.status == "changed"
+    assert row.cells["item"] == [("A-1", "old"), (" \u2192 ", "arrow"), ("A-2", "new")]
+    assert row.details == ["Item Number: A-1 -> A-2", "Name: OLD -> NEW", "Manufacturer Part Number: OLD-1 -> NEW-2"]
+    assert len(bomdiff.changes_of([row])) == 1
 
 
-def test_designators_are_listed_as_ranges_with_removed_ones_struck_and_added_ones_marked():
-    old = [f"D{n}" for n in (1, 2, 3, 4, 5, 6, 8, 12)]
-    new = [f"D{n}" for n in (7, 8, 12, 14, 15)]
-    segments = bomdiff._designators(old, new)
-    assert segments == [("D1-D6", "old"), (", ", ""), ("D7", "new"), (", D8, D12, ", ""), ("D14-D15", "new")]
-    assert text_of(segments) == "D1-D6, D7, D8, D12, D14-D15"
-
-
-def test_an_unchanged_line_is_not_a_change_and_a_new_or_dropped_line_is_a_whole_row(monkeypatch):
+def test_unchanged_parts_are_not_changes_and_dropped_ones_are_struck_out_whole(monkeypatch):
     a = bom_from(monkeypatch, [part("R1", Comment="10k"), part("C1", libref="CAP", Comment="1u")])
     b = bom_from(monkeypatch, [part("R1", Comment="10k"), part("L1", libref="IND", Comment="2u")])
-    rows = {r.cells["name"][0][0]: r for r in bomdiff.compare(a, b)}
-    assert rows["10k"].status == "same"
-    assert rows["1u"].status == "removed" and rows["1u"].cells["designators"] == [("C1", "old")]
-    assert rows["2u"].status == "added" and rows["2u"].cells["quantity"] == [("1", "new")]
-    assert [c.action for c in bomdiff.changes_of(list(rows.values()))] == ["removed", "added"]
+    rows = {r.cells["designator"][0][0]: r for r in bomdiff.compare(a, b)}
+    assert rows["R1"].status == "same"
+    assert rows["C1"].status == "removed" and rows["C1"].cells["name"] == [("1u", "old")]
+    assert rows["L1"].status == "added" and rows["L1"].cells["name"] == [("2u", "new")]
+    assert [r.cells["designator"][0][0] for r in bomdiff.compare(a, b)] == ["C1", "L1", "R1"]
 
 
-def test_lines_are_paired_by_item_number_when_the_name_changes(monkeypatch):
-    a = bom_from(monkeypatch, [part("R1", **{"Item Number": "A-1", "Comment": "10k"})])
-    b = bom_from(monkeypatch, [part("R1", **{"Item Number": "A-1", "Comment": "10K 1%"})])
-    (row,) = bomdiff.compare(a, b)
-    assert row.status == "changed" and row.cells["name"] == [("10k", "old"), (" \u2192 ", "arrow"), ("10K 1%", "new")]
+def test_designators_sort_naturally(monkeypatch):
+    bom = bom_from(monkeypatch, [part("R10"), part("R2"), part("R1")])
+    assert [r.cells["designator"][0][0] for r in bomdiff.compare(bom, bom)] == ["R1", "R2", "R10"]
 
 
 def test_formulas_and_comments_show_the_parameters_they_name_including_the_projects(monkeypatch):
@@ -118,7 +107,7 @@ def test_formulas_and_comments_show_the_parameters_they_name_including_the_proje
         part("ASM1", **{"Item Number": "=ProjASMNum+'-01-'+ProjASMRev", "Comment": "=Value", "Value": "10k"}),
         part("R3", Comment="=Missing"),
     ], project_bytes=parameters)
-    assert sorted((l["item"], l["name"]) for l in bom.lines.values()) == [("", "=Missing"), ("ASM-001613-01-01", "10k")]
+    assert sorted((c["item"], c["name"]) for c in bom.components.values()) == [("", "=Missing"), ("ASM-001613-01-01", "10k")]
 
 
 def test_the_manufacturer_comes_from_the_part_choice_with_the_suppliers_part_number(monkeypatch):
@@ -137,12 +126,12 @@ def test_the_manufacturer_comes_from_the_part_choice_with_the_suppliers_part_num
     )
     assert bom.components["R1"]["manufacturer"] == "Other" and bom.components["R1"]["mpn"] == "RC-B"
     # a supplier the BOM document does not list: every choice names the same manufacturer part, so it is known anyway
-    assert bom.components["J1"]["mpn"] == "5-1" and bom.components["J1"]["supplier"] == "Newark"
+    assert bom.components["J1"]["mpn"] == "5-1" and bom.components["J1"]["manufacturer"] == "TE"
 
 
-def test_digi_key_and_digikey_are_one_supplier(monkeypatch):
-    a = bom_from(monkeypatch, [part("R1", **{"Supplier 1": "Digi-Key"})])
-    b = bom_from(monkeypatch, [part("R1", **{"Supplier 1": "DigiKey"})])
+def test_yageo_and_yageo_group_are_one_manufacturer(monkeypatch):
+    a = bom_from(monkeypatch, [part("R1", **{"Manufacturer 1": "Yageo"})])
+    b = bom_from(monkeypatch, [part("R1", **{"Manufacturer 1": "Yageo Group"})])
     assert [r.status for r in bomdiff.compare(a, b)] == ["same"]
 
 
@@ -165,7 +154,7 @@ def test_the_command_writes_a_redline_table_per_project_and_opens_nothing_for_id
     assert cli.main(["bom-diff", "--no-open", "--out", str(out), "HEAD~1", "HEAD", "--", "hw"]) == 0
     page = (out / "file-1.html").read_text(encoding="utf-8")
     assert "hw/board.PrjPcb (BOM)" in (out / "index.html").read_text(encoding="utf-8")
-    assert "<th>Manufacturer Part Number</th>" in page and "<del>1</del>" in page and "<ins>2</ins>" in page and "<ins>C1</ins>" in page
+    assert "<th>Manufacturer Part Number</th>" in page and "<th>Supplier" not in page and "<ins>C1</ins>" in page and "col-resize" in page
     assert "1 -&gt; 2 parts" in page
 
     # nothing changed between a revision and itself

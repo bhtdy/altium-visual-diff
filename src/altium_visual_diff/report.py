@@ -187,17 +187,17 @@ def _bom_table_html(rows: list) -> str:
         cells = "".join(f"<td class='{key}'>{_segments_html(row.cells[key])}</td>" for key, _ in COLUMNS)
         body.append(f"<tr class='{row.status}'>{cells}</tr>")
     if not rows:
-        return "<p class='none'>Neither side has any bill of materials lines.</p>"
+        return "<p class='none'>Neither side has any components.</p>"
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
 
 def compose_bom_report(label: str, status: str, rows: list, changes: list[Change], summary: str = "") -> tuple[FileReport, str]:
-    """The redline page of a BOM comparison: one table, a line per BOM line, old values struck through in red before the new ones."""
+    """The redline page of a BOM comparison: one table, a row per component, old values struck through in red before the new ones."""
     report = FileReport(label, _STATUS.get(status, status), changes=changes, summary=summary)
     counts = {a: sum(r.status == a for r in rows) for a in ("added", "removed", "changed")}
     meta = (
         f"{html.escape(report.status)} &middot; <b class='add'>+{counts['added']}</b> <b class='rem'>&minus;{counts['removed']}</b> "
-        f"<b class='chg'>~{counts['changed']}</b> lines" + (f" &middot; {html.escape(summary)}" if summary else "")
+        f"<b class='chg'>~{counts['changed']}</b> components" + (f" &middot; {html.escape(summary)}" if summary else "")
     )
     template = resources.files("altium_visual_diff").joinpath("templates/bom.html").read_text(encoding="utf-8")
     page = (

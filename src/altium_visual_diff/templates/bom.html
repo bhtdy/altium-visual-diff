@@ -7,8 +7,8 @@
 <script>__THEME_BOOT__</script>
 <style>
 __THEME_CSS__
-  :root { --redline: #d32f2f; --row-add: rgba(211, 47, 47, .07); --row-head: #e9eef5; }
-  :root[data-theme="dark"] { --redline: #ff6b6b; --row-add: rgba(255, 107, 107, .10); --row-head: #3f4650; }
+  :root { --redline: #d32f2f; --green: #2e7d32; --row-add: rgba(46, 125, 50, .09); --row-del: rgba(211, 47, 47, .07); --row-head: #e9eef5; }
+  :root[data-theme="dark"] { --redline: #ff6b6b; --green: #66bb6a; --row-add: rgba(102, 187, 106, .12); --row-del: rgba(255, 107, 107, .10); --row-head: #3f4650; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); }
   body { display: flex; flex-direction: column; }
@@ -24,13 +24,18 @@ __THEME_CSS__
   .legend { color: var(--muted); }
   #wrap { flex: 1; overflow: auto; background: var(--canvas); }
   table { border-collapse: collapse; width: 100%; }
+  table.sized { table-layout: fixed; width: auto; }
+  td { overflow-wrap: anywhere; }
+  .grip { position: absolute; top: 0; right: 0; width: 7px; height: 100%; cursor: col-resize; user-select: none; }
+  .grip:hover, .grip.drag { background: var(--accent); opacity: .5; }
   th { position: sticky; top: 0; background: var(--row-head); text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 7px 10px; border-bottom: 2px solid var(--accent); white-space: nowrap; }
   td { padding: 8px 10px; border-bottom: 1px solid var(--row-line); vertical-align: top; }
-  td.designators { min-width: 220px; } td.quantity { white-space: nowrap; } td.mpn, td.spn, td.item { white-space: nowrap; }
+  td.designator { font-weight: 600; }
   del, .old { color: var(--redline); text-decoration: line-through; }
-  ins, .new { color: var(--redline); text-decoration: none; }
-  .arrow { color: var(--redline); font-weight: 700; }
-  tr.added, tr.removed { background: var(--row-add); }
+  ins, .new { color: var(--green); text-decoration: none; }
+  .arrow { color: var(--muted); font-weight: 700; }
+  tr.added { background: var(--row-add); }
+  tr.removed { background: var(--row-del); }
   body.changes-only tr.same { display: none; }
   .none { padding: 24px 12px; color: var(--faint); font-style: italic; }
 </style>
@@ -44,7 +49,7 @@ __THEME_CSS__
 </header>
 <div class="bar">
   <label><input type="checkbox" id="showSame"> Show unchanged lines</label>
-  <span class="legend"><span class="old">removed or replaced</span> &nbsp; <span class="arrow">&rarr;</span> &nbsp; <span class="new">added or new value</span></span>
+  <span class="legend"><span class="old">removed or replaced</span> &nbsp; <span class="arrow">&rarr;</span> &nbsp; <span class="new">added or new value</span> &nbsp; &middot; drag the edge of a heading to resize a column</span>
 </div>
 <div id="wrap">__TABLE__</div>
 <script>
@@ -54,6 +59,32 @@ document.getElementById('themeBtn').onclick = function () {
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.canvas = dark ? 'dark' : 'light';
 };
+(function () {
+  var table = document.querySelector('table');
+  if (!table) return;
+  var heads = Array.prototype.slice.call(table.querySelectorAll('th'));
+  var widths = heads.map(function (th) { return Math.min(Math.max(th.offsetWidth, 90), 420); });
+  function apply() {
+    heads.forEach(function (th, i) { th.style.width = widths[i] + 'px'; });
+    table.style.width = widths.reduce(function (a, b) { return a + b; }, 0) + 'px';
+  }
+  table.classList.add('sized');
+  apply();
+  heads.forEach(function (th, i) {
+    var grip = document.createElement('div');
+    grip.className = 'grip';
+    th.appendChild(grip);
+    grip.addEventListener('mousedown', function (e) {
+      var startX = e.clientX, startW = widths[i];
+      grip.classList.add('drag');
+      function move(ev) { widths[i] = Math.max(40, startW + ev.clientX - startX); apply(); }
+      function up() { grip.classList.remove('drag'); document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+      e.preventDefault();
+    });
+  });
+})();
 document.getElementById('showSame').onchange = function () {
   document.body.classList.toggle('changes-only', !this.checked);
 };
