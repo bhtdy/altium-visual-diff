@@ -93,6 +93,12 @@ git difftool -t altium -y -- "*.SchDoc" "*.PcbDoc"
 git diff                      # textual summaries of Altium files
 ```
 
+`git difftool` starts the tool once per file. Calls that belong to one run share a single report: the first one finds the `git diff` that
+difftool started (its arguments say which files will be compared), lists all the Altium files in one `index.html`, opens it once and keeps
+it up to date, with each file marked *waiting*, *preparing the diff* or done (the page reloads itself until the last file is finished).
+Without that parent process (or for a single file) every file gets a report of its own as before. Cross-reference between a schematic
+and the board works across the files of one run.
+
 Each run writes its report to a folder of its own under `<git-dir>\altium-diff\` (the newest 20 are kept; `--out` to choose a folder), so starting a second diff never replaces the pages of the first one and opened in your browser
 (`--no-open` or env `ALTIUM_VCS_NO_OPEN=1` to suppress). If nothing visibly or structurally changed (for example
 Altium re-saved a file), it just prints that and does not open the browser.

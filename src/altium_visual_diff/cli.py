@@ -214,15 +214,12 @@ def _raise(exc: Exception):
     return loader
 
 
-def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: Path | None = None, extra=None) -> int:
-    """entries: iterable of (label, status, name, loader[, identity]).
+def _build_reports(entries, out_dir: Path, cache_root: Path | None = None, first_index: int = 1) -> list[FileReport]:
+    """Renders each entry (label, status, name, loader[, identity]) into pages file-N.html (N from ``first_index``) in ``out_dir``.
 
     loader() -> (old_bytes|None, new_bytes|None). identity is an optional (old_id, new_id) pair (git blob ids) that lets a
     cached page be reused without reading the documents at all. Libraries are expanded into one entry per changed component.
-    extra(out_dir, first_index) may return more reports (the project BOMs) to list after the documents.
-    """
-    _prepare_out_dir(out_dir)
-    _write_theme(out_dir)
+    Returns the reports; writing the index and opening it is the caller's business."""
     cache = ReportCache.open(cache_root)
     store = _render_store(cache_root)
     reports: list[FileReport] = []
@@ -255,12 +252,20 @@ def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: 
             if part is not None and report.identical:
                 print("    only metadata differs, not shown", file=sys.stderr)
                 continue
-            reports.append(write_file_report(report, page, len(reports) + 1, out_dir))
+            reports.append(write_file_report(report, page, first_index + len(reports), out_dir))
         except NotAltiumError as exc:
             print(f"    skipped: {exc}", file=sys.stderr)
         except Exception as exc:  # keep going; one bad file should not hide the others
             print(f"    error: {exc}", file=sys.stderr)
-            reports.append(build_error_report(label, status, str(exc), len(reports) + 1, out_dir))
+            reports.append(build_error_report(label, status, str(exc), first_index + len(reports), out_dir))
+    return reports
+
+
+def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: Path | None = None, extra=None) -> int:
+    """entries: see _build_reports. ``extra(out_dir, first_index)`` may return more reports (the project BOMs) to list after the documents."""
+    _prepare_out_dir(out_dir)
+    _write_theme(out_dir)
+    reports = _build_reports(entries, out_dir, cache_root)
     if extra is not None:
         reports += extra(out_dir, len(reports) + 1)
     index = write_index(reports, out_dir, subtitle)
@@ -566,18 +571,49 @@ def cmd_bom_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _is_altium_path(path: str) -> bool:
+    return candidate_kind(path) is not None or bool(lib_kind(path)) or bool(text_kind(path))
+
+
 def cmd_difftool(args: argparse.Namespace) -> int:
+    """Entry point of `git difftool -t altium`: git runs it once per file, so calls of one run share a session (see difftool.py)."""
+    from . import difftool
+
     shown = args.merged or args.remote
-    if candidate_kind(shown) is None and candidate_kind(args.remote) is None and candidate_kind(args.local) is None and not any(
-        lib_kind(p) or text_kind(p) for p in (shown, args.remote, args.local)
-    ):
-        print(f"altium-visual-diff: skipping non-Altium file {shown}", file=sys.stderr)
+    supported = any(_is_altium_path(p) for p in (shown, args.remote, args.local))
+    marks = difftool.counters()
+    base = _default_out("altium-difftool")
+    session, created = None, False
+    if marks and marks[1] > 1:
+        try:
+            session, created = difftool.attach(base, lambda: _run_dir(base), _is_altium_path, *marks)
+        except Exception as exc:  # without a session every file simply gets a report of its own
+            print(f"altium-visual-diff: no difftool session ({exc})", file=sys.stderr)
+    if session is not None and created:
+        _write_theme(session.directory)
+        session.save()
+        _open(session.directory / "index.html", args.no_open)
+    try:
+        if not supported:
+            print(f"altium-visual-diff: skipping non-Altium file {shown}", file=sys.stderr)
+            return 0
+        old, new = _read_side(args.local), _read_side(args.remote)
+        status = "M" if old is not None and new is not None else ("A" if old is None else "D")
+        entries = [(shown, status, shown, lambda: (old, new))]
+        cache_root = _default_out("altium-diff-cache")
+        if session is None:
+            out_dir = base / re.sub(r"[^\w.-]+", "_", shown)
+            return _generate(entries, out_dir, "git difftool", args.no_open, cache_root)
+        session.begin(shown)
+        try:
+            session.finish(shown, _build_reports(entries, session.directory, cache_root, session.next_page))
+        except Exception as exc:
+            print(f"    error: {exc}", file=sys.stderr)
+            session.fail(shown, str(exc))
         return 0
-    old, new = _read_side(args.local), _read_side(args.remote)
-    status = "M" if old is not None and new is not None else ("A" if old is None else "D")
-    entries = [(shown, status, shown, lambda: (old, new))]
-    out_dir = _default_out("altium-difftool") / re.sub(r"[^\w.-]+", "_", shown)
-    return _generate(entries, out_dir, "git difftool", args.no_open, _default_out("altium-diff-cache"))
+    finally:
+        if session is not None:
+            session.call_done(*marks)
 
 
 def cmd_register(args: argparse.Namespace) -> int:
