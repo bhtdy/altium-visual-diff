@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from dataclasses import dataclass, field
 from importlib import resources
@@ -25,6 +26,8 @@ class FileReport:
     stats: SvgDiffStats = field(default_factory=SvgDiffStats)
     error: str | None = None
     summary: str = ""  # one line about what a comparison without drawing covers (parts, sheets, ...)
+    kind: str = ""  # "schematic" or "pcb" for a drawn board or sheet (what the cross-reference links)
+    designators: list[str] = field(default_factory=list)  # the components of such a document (both sides)
 
     @property
     def identical(self) -> bool:
@@ -35,6 +38,11 @@ def compose_file_report(label: str, status: str, old: Rendered | None, new: Rend
     """Diff two renderings and return the report plus the finished viewer page (not yet written anywhere)."""
     report = FileReport(label, _STATUS.get(status, status))
     report.changes = diff_snapshots(old.snapshot if old else None, new.snapshot if new else None)
+    shown = new or old
+    if shown is not None and shown.kind in ("schematic", "pcb"):
+        report.kind = shown.kind
+        names = {re.sub(r"#\d+$", "", key) for side in (old, new) if side is not None for key in side.snapshot.get("components", {})}
+        report.designators = sorted(names)
     if (new or old) is not None and (new or old).kind in TEXT_KINDS:
         return report, _render_text_viewer(report, old.text if old else (), new.text if new else ())
     svg, report.stats = diff_svg(old.svg if old else None, new.svg if new else None)
@@ -126,6 +134,7 @@ def _render_viewer(report: FileReport, svg: str) -> str:
     )
     return (
         template.replace("__TITLE__", html.escape(report.label))
+        .replace("__KIND__", html.escape(report.kind))
         .replace("__META__", meta)
         .replace("__THEME_BOOT__", THEME_BOOT)
         .replace("__THEME_CSS__", _theme_css())
@@ -214,7 +223,20 @@ def compose_bom_report(label: str, status: str, rows: list, changes: list[Change
     return report, page
 
 
+def write_xref(reports: list[FileReport], out_dir: Path) -> None:
+    """xref.js: the schematics and boards of this run and their designators, so a page can send a click to the other kind of document.
+
+    It is a file of its own (like theme.js) because the pages themselves are cached and reused by other runs."""
+    pages = [
+        {"page": r.page, "kind": r.kind, "label": r.label, "designators": r.designators}
+        for r in reports
+        if r.kind and r.page and not r.error
+    ]
+    (out_dir / "xref.js").write_text("window.ALTIUM_XREF = " + json.dumps(pages) + ";\n", encoding="utf-8")
+
+
 def write_index(reports: list[FileReport], out_dir: Path, subtitle: str) -> Path:
+    write_xref(reports, out_dir)
     rows = []
     for r in reports:
         if r.error:

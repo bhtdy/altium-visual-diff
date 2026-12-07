@@ -64,6 +64,8 @@ class ReportCache:
                 changes=[Change(**c) for c in data["changes"]],
                 stats=SvgDiffStats(**data["stats"]),
                 summary=data.get("summary", ""),
+                kind=data.get("kind", ""),
+                designators=list(data.get("designators", [])),
             )
             path.touch()  # most recently used entries survive pruning
             return report, data["page"]
@@ -79,6 +81,8 @@ class ReportCache:
                 "changes": [asdict(c) for c in report.changes],
                 "stats": asdict(report.stats),
                 "summary": report.summary,
+                "kind": report.kind,
+                "designators": report.designators,
                 "page": page,
             }
             tmp = self.root / f"{key}.tmp"

@@ -105,3 +105,32 @@ def test_change_list_entries_carry_their_section_and_key_so_the_viewer_can_link_
 
     page = _changes_html([Change("components", "changed", "U6", "U6", ["footprint: A -> B"]), Change("nets", "added", "GND", "GND")])
     assert "<li data-section='components' data-key='U6'>" in page and "<li data-section='nets' data-key='GND'>" in page
+
+
+def test_schematic_component_groups_are_tagged_with_their_designator():
+    from types import SimpleNamespace as NS
+
+    from altium_visual_diff.altium import _annotate_schematic_components
+
+    r1, r2 = NS(unique_id="ABCDEFGH"), NS(unique_id="ZZZZZZZZ")
+    doc = NS(components=[r1, r2], designators=[NS(parent=r1, text="R1"), NS(parent=r2, text=None)])
+    svg = '<g id = "ABCDEFGH" ><g id = "XXXXXXXX" ></g></g><g id = "ZZZZZZZZ" ></g>'
+    assert _annotate_schematic_components(svg, doc) == '<g id = "ABCDEFGH" data-designator="R1" ><g id = "XXXXXXXX" ></g></g><g id = "ZZZZZZZZ" ></g>'
+    assert _annotate_schematic_components(svg, NS(components=[], designators=[])) == svg
+
+
+def test_reports_of_drawn_documents_know_their_kind_and_designators_and_xref_lists_them(tmp_path):
+    import json
+
+    from altium_visual_diff.altium import Rendered
+    from altium_visual_diff.report import compose_file_report, write_index, write_xref
+
+    snapshot = {"components": {"R1": {"label": "R1", "props": {}}, "R1#2": {"label": "R1", "props": {}}, "C4": {"label": "C4", "props": {}}}}
+    sch = Rendered("schematic", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><g id="scene"/></svg>', snapshot)
+    report, page = compose_file_report("a/Main.Sch", "M", sch, sch)
+    assert report.kind == "schematic" and report.designators == ["C4", "R1"] and 'data-kind="schematic"' in page
+    (tmp_path / "file-1.html").write_text(page, encoding="utf-8")
+    report.page = "file-1.html"
+    write_xref([report], tmp_path)
+    data = json.loads((tmp_path / "xref.js").read_text(encoding="utf-8").split("=", 1)[1].rstrip(";\n "))
+    assert data == [{"page": "file-1.html", "kind": "schematic", "label": "a/Main.Sch", "designators": ["C4", "R1"]}]

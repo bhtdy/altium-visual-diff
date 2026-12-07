@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>__TITLE__</title>
 <script src="theme.js"></script>
+<script src="xref.js"></script>
 <script>__THEME_BOOT__</script>
 <style>
 __THEME_CSS__
@@ -66,11 +67,15 @@ __THEME_CSS__
   aside li[data-section="components"]:hover { background: rgba(25, 118, 210, .12); }
   aside li.flash { background: rgba(255, 193, 7, .35); transition: background 1.6s ease-out; }
   #markers rect.focus, #focusMark rect { fill: none; stroke: #ffb300; stroke-width: 3px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  #stage.tool-pan { cursor: grab; }
+  #stage.tool-select { cursor: default; }
+  #focusMark rect { animation: focusPulse 1.2s ease-out 2; }
+  @keyframes focusPulse { 0% { stroke-width: 9px; opacity: .5; } 100% { stroke-width: 3px; opacity: 1; } }
   #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(38, 50, 56, .92); color: #fff; padding: 6px 14px; border-radius: 4px; font-size: 12px; display: none; z-index: 20; }
   #markers rect.current { stroke: #1976d2; fill: rgba(25,118,210,.10); stroke-dasharray: none; }
 </style>
 </head>
-<body>
+<body data-kind="__KIND__">
 <header>
   <h1>__TITLE__</h1>
   <span class="meta">__META__</span>
@@ -78,6 +83,11 @@ __THEME_CSS__
   <span style="margin-left:auto;display:flex;gap:6px"><button id="themeBtn" title="Switch between the dark and light theme">Dark / light</button><button id="canvasBtn" title="Switch the drawing background between dark and light">Canvas</button></span>
 </header>
 <div id="toolbar">
+  <div class="group" id="tools" hidden>
+    <button data-tool="select" class="active" title="Select: click a component to highlight it here and in the other documents (v)">Select</button>
+    <button data-tool="pan" title="Pan only: clicks do nothing, drag moves the drawing (h)">Pan</button>
+  </div>
+  <div class="group" id="linkGroup" hidden><label title="Also highlight the clicked component in the schematic or board of this diff (opens it in its own tab)"><input type="checkbox" id="linkDocs" checked> Cross-reference</label></div>
   <div class="group" id="modes">
     <button data-mode="diff" class="active" title="d">Diff</button>
     <button data-mode="old" title="o">Old</button>
@@ -97,7 +107,7 @@ __THEME_CSS__
   <div class="group legend"><span style="background:#e5173f"></span>removed<span style="background:#00a63c"></span>added<span style="background:#bbb"></span>unchanged</div>
 </div>
 <main>
-  <div id="stage" class="mode-diff">__SVG__</div>
+  <div id="stage" class="mode-diff tool-select">__SVG__</div>
   <aside>
     <div id="layers"></div>
     __CHANGES__
@@ -263,12 +273,16 @@ __THEME_CSS__
     toastBox.textContent = text; toastBox.style.display = 'block';
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.style.display = 'none'; }, 2600);
   }
+  // A board marks the primitives of a component (data-component), a schematic the group of the whole component (data-designator).
+  const COMP_SEL = '[data-component],[data-designator]';
+  const compName = el => el.getAttribute('data-component') || el.getAttribute('data-designator');
   const compEls = new Map();
-  svg.querySelectorAll('[data-component]').forEach(el => {
-    const d = el.getAttribute('data-component');
+  svg.querySelectorAll(COMP_SEL).forEach(el => {
+    const d = compName(el);
     if (!compEls.has(d)) compEls.set(d, []);
     compEls.get(d).push(el);
   });
+  let tool = 'select', selected = null;
   // The box of a component in the drawing's own units, from the parts that are currently shown (layers can be switched off).
   function componentBox(des) {
     const inv = svg.getScreenCTM().inverse(), pt = svg.createSVGPoint();
@@ -296,34 +310,110 @@ __THEME_CSS__
     return best;
   }
   const listEntries = () => [...document.querySelectorAll('aside li[data-section="components"]')];
-  const baseName = key => key.replace(/ \(\d+\)$/, '');
+  const baseName = key => key.replace(/#\d+$/, '');   // a repeated designator is listed as R1#2
   function listEntryFor(des) {
     return listEntries().find(li => li.dataset.key === des) || listEntries().find(li => baseName(li.dataset.key) === des);
   }
-  function drawingClick(e, target) {
-    if (!compEls.size) return;
-    const hit = target && target.closest ? target.closest('[data-component]') : null;
-    const des = hit ? hit.getAttribute('data-component') : componentAt(e);
-    if (!des) return;
+  function showEntry(des, quiet) {
     const entry = listEntryFor(des);
-    if (!entry) { toast(des + ': no component change is listed (its pads or tracks may still differ in the drawing)'); return; }
+    if (!entry) { if (!quiet) toast(des + ': no component change is listed (its pads or tracks may still differ in the drawing)'); return; }
     entry.scrollIntoView({ block: 'center', behavior: 'smooth' });
     entry.classList.remove('flash'); void entry.offsetWidth; entry.classList.add('flash');
     setTimeout(() => entry.classList.remove('flash'), 1800);
   }
-  function focusComponent(des) {
-    const box = componentBox(des);
+  function outline(des, zoom) {
     focusMark.replaceChildren();
-    if (!box) { toast(des + ' is not in the drawing (or its layers are switched off)'); return; }
-    zoomTo(box);
+    selected = des;
+    const box = componentBox(des);
+    if (!box) return false;
+    if (zoom) zoomTo(box);
     const r = document.createElementNS(NS, 'rect'), pad = Math.max(box[2] - box[0], box[3] - box[1]) * 0.08 + 0.2;
     r.setAttribute('x', box[0] - pad); r.setAttribute('y', box[1] - pad);
     r.setAttribute('width', box[2] - box[0] + 2 * pad); r.setAttribute('height', box[3] - box[1] + 2 * pad);
     focusMark.appendChild(r);
+    return true;
   }
+  // opts: zoom (centre the drawing on it), list (scroll the list to it), link (send it to the other documents)
+  function selectComponent(des, opts) {
+    const found = outline(des, opts.zoom);
+    if (!found) toast(des + ' is not in this drawing (or its layers are switched off)');
+    if (opts.list) showEntry(des, !found);
+    if (opts.link) crossReference(des);
+    return found;
+  }
+  function drawingClick(e, target) {
+    if (!compEls.size || tool !== 'select') return;
+    const hit = target && target.closest ? target.closest(COMP_SEL) : null;
+    const des = hit ? compName(hit) : componentAt(e);
+    if (des) selectComponent(des, { zoom: false, list: true, link: true });
+  }
+  function focusComponent(des) { selectComponent(des, { zoom: true, list: false, link: true }); }
+
+  // --- tool palette
+  if (compEls.size) {
+    document.getElementById('tools').hidden = false;
+    const toolButtons = document.querySelectorAll('#tools button[data-tool]');
+    const setTool = name => {
+      tool = name;
+      stage.classList.toggle('tool-pan', name === 'pan');
+      stage.classList.toggle('tool-select', name === 'select');
+      toolButtons.forEach(b => b.classList.toggle('active', b.dataset.tool === name));
+    };
+    toolButtons.forEach(b => b.onclick = () => setTool(b.dataset.tool));
+    window.__setTool = setTool;
+  }
+
+  // --- cross-reference: a component clicked here is selected in the other kind of document of this diff
+  const XREF = window.ALTIUM_XREF || [];
+  const kind = document.body.dataset.kind;
+  const here = decodeURIComponent(location.pathname.split('/').pop());
+  const folder = location.pathname.replace(/[^/]*$/, '');
+  const KIND_NAME = { schematic: 'schematic', pcb: 'board' };
+  const others = XREF.filter(p => p.page !== here && p.kind !== kind);
+  if (compEls.size && kind && others.length) document.getElementById('linkGroup').hidden = false;
+  const channel = 'BroadcastChannel' in window ? new BroadcastChannel('altium-visual-diff-xref:' + folder) : null;
+
+  function crossReference(des) {
+    const box = document.getElementById('linkDocs');
+    if (!kind || !box || box.hidden || !box.checked) return;
+    if (!others.length) return;
+    const dir = s => (s.label || '').replace(/[^/]*$/, '');
+    const matches = others.filter(p => (p.designators || []).includes(des));
+    if (!matches.length) { toast(des + ' is not in the ' + KIND_NAME[others[0].kind] + ' of this diff'); return; }
+    matches.sort((a, b) => (dir(b) === dir({ label: document.title }) ? 1 : 0) - (dir(a) === dir({ label: document.title }) ? 1 : 0));
+    sendTo(matches[0], des);
+  }
+  function sendTo(target, des) {
+    const windowName = 'altium-xref:' + folder + target.page;
+    const open = () => window.open(target.page + '#xref=' + encodeURIComponent(des), windowName);
+    if (!channel) { open(); return; }
+    let answered = false;
+    const onAnswer = e => { if (e.data && e.data.ack && e.data.from === target.page) answered = true; };
+    channel.addEventListener('message', onAnswer);
+    channel.postMessage({ to: target.page, from: here, des, windowName });
+    setTimeout(() => {
+      channel.removeEventListener('message', onAnswer);
+      if (!answered) { open(); return; }
+      try { const w = window.open('', windowName); if (w) w.focus(); } catch (err) { /* the tab is already updated */ }
+    }, 250);
+  }
+  if (channel) channel.onmessage = e => {
+    const m = e.data;
+    if (!m || m.to !== here || !m.des) return;
+    window.name = m.windowName || window.name;
+    selectComponent(m.des, { zoom: true, list: true, link: false });
+    channel.postMessage({ ack: true, from: here });
+  };
+  const fromHash = () => {
+    const m = /(?:^|[#&])xref=([^&]*)/.exec(location.hash);
+    if (m && compEls.size) selectComponent(decodeURIComponent(m[1]), { zoom: true, list: true, link: false });
+  };
+  window.addEventListener('hashchange', fromHash);
+  setTimeout(fromHash, 400);
+
   document.querySelectorAll('aside li[data-section="components"]').forEach(li => {
     li.title = 'Click to centre this component in the drawing';
-    li.addEventListener('click', () => focusComponent(baseName(li.dataset.key) === li.dataset.key || compEls.has(li.dataset.key) ? li.dataset.key : baseName(li.dataset.key)));
+    li.addEventListener('click', () => focusComponent(compEls.has(li.dataset.key) ? li.dataset.key : baseName(li.dataset.key)));
   });
 
   document.getElementById('showMarkers').onchange = e => markers.classList.toggle('hidden', !e.target.checked);
@@ -564,6 +654,9 @@ __THEME_CSS__
     if (k === 'n') goTo(current + 1);
     else if (k === 'p') goTo(current - 1);
     else if (k === 'f') fit();
+    else if (k === 'v' && window.__setTool) window.__setTool('select');
+    else if (k === 'h' && window.__setTool) window.__setTool('pan');
+    else if (k === 'escape') { focusMark.replaceChildren(); selected = null; }
     else if (k === 'b' && flipFn) flipFn();
     else if (k === 'd') setMode('diff');
     else if (k === 'o') setMode('old');

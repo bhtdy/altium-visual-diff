@@ -90,3 +90,15 @@ def test_a_layer_that_only_one_side_has_is_still_a_layer_of_the_diff():
     removed_layer = svg[svg.index('id="layer-MECH9"'):]
     assert 'data-layer-name="MECH9"' in removed_layer and "gad-rem" in removed_layer.split("</g>")[0]
     assert 'data-layer-name="MECH12"' in svg
+
+
+def test_a_removed_schematic_component_keeps_its_designator_group():
+    old = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="scene">
+<g id="KEEP" data-designator="R1"><line x1="0" y1="0" x2="1" y2="1" stroke="red"/></g>
+<g id="GONE" data-designator="R2"><line x1="5" y1="5" x2="6" y2="6" stroke="red"/></g></g></svg>"""
+    new = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="scene">
+<g id="KEEP" data-designator="R1"><line x1="0" y1="0" x2="1" y2="1" stroke="red"/></g></g></svg>"""
+    svg, stats = diff_svg(old, new)
+    assert stats.removed == 1
+    gone = svg[svg.index('data-designator="R2"'):]
+    assert "gad-rem" in gone.split("</g>")[0]

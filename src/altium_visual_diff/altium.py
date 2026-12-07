@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 import os
 import re
@@ -347,9 +348,27 @@ def _tidy_layer_names(svg: str) -> str:
     return _STACK_PREFIX.sub(r"\1", svg)
 
 
+_SCH_GROUP = re.compile(r'<g id = "([A-Za-z0-9]+)" >')
+
+
+def _annotate_schematic_components(svg: str, doc) -> str:
+    """Tag each component's group with its designator (data-designator), so the viewer can find a component in the drawing.
+
+    The renderer names a group after the component's unique id but says nothing about which component it is."""
+    designators = {id(d.parent): d.text for d in doc.designators if getattr(d, "parent", None) is not None}
+    names = {}
+    for c in doc.components:
+        uid, des = getattr(c, "unique_id", None), designators.get(id(c))
+        if uid and des:
+            names[uid] = des
+    if not names:
+        return svg
+    return _SCH_GROUP.sub(lambda m: f'<g id = "{m.group(1)}" data-designator="{html.escape(names[m.group(1)], quote=True)}" >' if m.group(1) in names else m.group(0), svg)
+
+
 def _render(kind: str, doc, bounds=None) -> Rendered:
     if kind == SCH:
-        return Rendered(kind, doc.to_svg(), snapshot_schematic(doc))
+        return Rendered(kind, _annotate_schematic_components(doc.to_svg(), doc), snapshot_schematic(doc))
     svg = _tidy_layer_names(_annotate_mechanical_pairs(_render_pcb_svg(doc, bounds), _mechanical_pairs(doc)))
     return Rendered(kind, svg, snapshot_pcb(doc))
 
