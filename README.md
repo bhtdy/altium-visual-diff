@@ -31,7 +31,7 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   component and project parameters. Graphical and "no BOM" parts are left out, mechanical ones are listed like Altium does. The sheets only
   name suppliers, so the manufacturer and its part number come from the part choices in the project's `.BomDoc`, found by the supplier part
   number (a part that is not in the BomDoc yet shows no manufacturer until the BomDoc is updated in Altium). "Yageo" and "Yageo Group" count
-  as one manufacturer. With no revision the pristine copy (HEAD, or BASE in Subversion) is compared with the working tree. Limits: no
+  as one manufacturer. With no revision the pristine copy (HEAD, or BASE in Subversion) is compared with the working tree. `diff --bom` adds the BOM page of every project whose BOM differs to the report of a normal diff. Limits: no
   assembly variants (fitted / not fitted), no expansion of repeated sheets or channels, and no lifecycle, prices or stock (Altium looks those
   up online and does not store them in the project).
 * **Re-saved libraries show only real changes.** Altium rewrites a whole library when one component changes: records come back in a different order, per-save ids (`UniqueID`, `IndexInSheet`, GUIDs) change, the font table is renumbered (`FontID=14` becomes `4` for the same font), and newer versions add a `PinVerticalMarginData` stream to every symbol. A component whose stored records are identical once those are ignored (and compared without regard to order) is not listed at all, and the object lists of the ones that remain name records by content (`Parameter Item Number`, `pad @ x=… y=…`), never by random id or position. Ignored: record order, `UniqueID`, `IndexInSheet`, `PrimitiveIndex`, GUIDs, format and reserved/padding bytes, 3D model ids and checksums, string-table indexes, the part last shown, and an all-zero pin margin stream. The list of changed components of a library pair is cached.
@@ -81,6 +81,7 @@ git altium diff --cached      # staged changes
 git altium diff main..feature -- PMU.PcbDoc
 git altium compare old.PcbDoc new.PcbDoc
 altium-visual-diff bom-diff HEAD~1 PMU/PMU.PrjPcb   # BOM of a project: a revision vs the working tree
+altium-visual-diff diff --bom HEAD~1                # a normal diff that also lists the BOM comparison (--bom-in FOLDER limits the projects)
 git difftool -t altium -y -- "*.SchDoc" "*.PcbDoc"
 git diff                      # textual summaries of Altium files
 ```

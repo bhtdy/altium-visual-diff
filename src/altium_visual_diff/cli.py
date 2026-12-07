@@ -214,11 +214,12 @@ def _raise(exc: Exception):
     return loader
 
 
-def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: Path | None = None) -> int:
+def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: Path | None = None, extra=None) -> int:
     """entries: iterable of (label, status, name, loader[, identity]).
 
     loader() -> (old_bytes|None, new_bytes|None). identity is an optional (old_id, new_id) pair (git blob ids) that lets a
     cached page be reused without reading the documents at all. Libraries are expanded into one entry per changed component.
+    extra(out_dir, first_index) may return more reports (the project BOMs) to list after the documents.
     """
     _prepare_out_dir(out_dir)
     _write_theme(out_dir)
@@ -260,6 +261,8 @@ def _generate(entries, out_dir: Path, subtitle: str, no_open: bool, cache_root: 
         except Exception as exc:  # keep going; one bad file should not hide the others
             print(f"    error: {exc}", file=sys.stderr)
             reports.append(build_error_report(label, status, str(exc), len(reports) + 1, out_dir))
+    if extra is not None:
+        reports += extra(out_dir, len(reports) + 1)
     index = write_index(reports, out_dir, subtitle)
     if not reports:
         print("No Altium documents changed.")
@@ -339,7 +342,13 @@ def cmd_diff(args: argparse.Namespace) -> int:
     root, changes, subtitle, out_dir, cache_root = _plan(args)
     out_dir = Path(args.out) if args.out else _run_dir(out_dir)
     entries = [(c.label, c.status, c.path, (lambda c=c: read_sides(c, root)), _identity(c, root)) for c in changes]
-    return _generate(entries, out_dir, subtitle, args.no_open, cache_root)
+    extra = None
+    if getattr(args, "bom", False):
+        if args.cached:
+            print("--bom is ignored with --cached (the staged BOM is not compared).", file=sys.stderr)
+        else:
+            extra = lambda directory, first: _bom_reports(args, args.bom_in or ["."], directory, first, only_changed=True)
+    return _generate(entries, out_dir, subtitle, args.no_open, cache_root, extra)
 
 
 def _document_text(data: bytes, name: str) -> list[str]:
@@ -476,14 +485,13 @@ def _bom_sides(args: argparse.Namespace):
     return "git", root, Side("git", root, old), Side("git", root, new), git_dir() / "altium-diff", git_dir() / "altium-diff-cache"
 
 
-def cmd_bom_diff(args: argparse.Namespace) -> int:
-    """Compare the bill of materials of a project (or of every project below a folder) between two revisions."""
+def _bom_reports(args: argparse.Namespace, targets: list[str], out_dir: Path, first_index: int = 1, only_changed: bool = False) -> list[FileReport]:
+    """Writes the BOM comparison pages of the projects at ``targets`` (project files or folders) and returns their reports."""
     from . import bomdiff
     from .report import compose_bom_report
 
-    vcs, root, old_side, new_side, base, cache_root = _bom_sides(args)
+    vcs, root, old_side, new_side, _, cache_root = _bom_sides(args)
     root = Path(root).resolve()
-    targets = args.paths or ["."]
     projects: list[str] = []
     for target in targets:
         path = Path(target).resolve()
@@ -499,17 +507,14 @@ def cmd_bom_diff(args: argparse.Namespace) -> int:
         projects += old_side.project_files(rel) + new_side.project_files(rel)
     projects = sorted(set(projects), key=str.casefold)
     if not projects:
-        print("No Altium project (.PrjPcb) found.")
-        return 0
+        print("No Altium project (.PrjPcb) found.", file=sys.stderr)
+        return []
 
-    out_dir = Path(args.out) if args.out else _run_dir(base)
-    _prepare_out_dir(out_dir)
-    _write_theme(out_dir)
     cache = ReportCache.open(cache_root)
     reports: list[FileReport] = []
     for project in projects:
         label = f"{project} (BOM)"
-        print(f"[{len(reports) + 1}] {label} ...", file=sys.stderr, flush=True)
+        print(f"[{first_index + len(reports)}] {label} ...", file=sys.stderr, flush=True)
         try:
             old_in, new_in = bomdiff.gather(old_side, project), bomdiff.gather(new_side, project)
             if old_in.project is None and new_in.project is None:
@@ -530,17 +535,29 @@ def cmd_bom_diff(args: argparse.Namespace) -> int:
                 report, page = compose_bom_report(label, status, rows, bomdiff.changes_of(rows), bomdiff.summary(old_bom, new_bom))
                 if cache and key:
                     cache.store(key, report, page)
-            reports.append(write_file_report(report, page, len(reports) + 1, out_dir))
+            if only_changed and report.identical:
+                print("    BOM unchanged, not listed", file=sys.stderr)
+                continue
+            reports.append(write_file_report(report, page, first_index + len(reports), out_dir))
         except NotAltiumError as exc:
             print(f"    skipped: {exc}", file=sys.stderr)
         except Exception as exc:  # one project that cannot be read must not hide the others
             print(f"    error: {exc}", file=sys.stderr)
-            reports.append(build_error_report(label, "M", str(exc), len(reports) + 1, out_dir))
-    subtitle = f"BOM: {old_side.label} -> {new_side.label}"
-    index = write_index(reports, out_dir, subtitle)
+            reports.append(build_error_report(label, "M", str(exc), first_index + len(reports), out_dir))
+    return reports
+
+
+def cmd_bom_diff(args: argparse.Namespace) -> int:
+    """Compare the bill of materials of a project (or of every project below a folder) between two revisions."""
+    _, _, old_side, new_side, base, _ = _bom_sides(args)
+    out_dir = Path(args.out) if args.out else _run_dir(base)
+    _prepare_out_dir(out_dir)
+    _write_theme(out_dir)
+    reports = _bom_reports(args, args.paths or ["."], out_dir)
     if not reports:
         print("No Altium project found.")
         return 0
+    index = write_index(reports, out_dir, f"BOM: {old_side.label} -> {new_side.label}")
     if all(r.identical for r in reports):
         for r in reports:
             print(f"{r.label}: no differences")
@@ -608,6 +625,8 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("--cached", "--staged", action="store_true")
     diff.add_argument("--out", help="output directory (default: a new folder under <git-dir>/altium-diff for each run)")
     diff.add_argument("--no-open", action="store_true", help="do not open the report in a browser")
+    diff.add_argument("--bom", action="store_true", help="also compare the bill of materials of the projects (only those whose BOM differs are listed)")
+    diff.add_argument("--bom-in", action="append", help="folder or project file whose projects --bom compares (repeatable; default: the whole repository)")
     diff.add_argument("revs", nargs="*", help="revisions, e.g. HEAD~1 or main..feature; put paths after --")
     diff.set_defaults(func=cmd_diff, paths=[])
 

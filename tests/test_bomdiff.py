@@ -203,3 +203,24 @@ def test_a_second_run_is_served_from_the_cache(repo, tmp_path, capsys):
     for name in ("one", "two"):
         assert cli.main(["bom-diff", "--no-open", "--out", str(tmp_path / name), "HEAD~1", "HEAD", "--", "hw"]) == 0
     assert "cached" in capsys.readouterr().err
+
+
+def test_the_bom_can_be_added_to_a_normal_diff_and_is_left_out_when_it_did_not_change(repo, tmp_path):
+    out = tmp_path / "all"
+    assert cli.main(["diff", "--no-open", "--bom", "--out", str(out), "HEAD~1", "HEAD", "--", "hw"]) == 0
+    index = (out / "index.html").read_text(encoding="utf-8")
+    assert "main.SchDoc" in index and "hw/board.PrjPcb (BOM)" in index
+    page = next(p for p in out.glob("file-*.html") if "Manufacturer Part Number" in p.read_text(encoding="utf-8"))
+    assert "<ins>C1</ins>" in page.read_text(encoding="utf-8")
+
+    plain = tmp_path / "plain"
+    assert cli.main(["diff", "--no-open", "--out", str(plain), "HEAD~1", "HEAD", "--", "hw"]) == 0
+    assert "(BOM)" not in (plain / "index.html").read_text(encoding="utf-8")
+
+    # a revision pair whose BOM is the same adds nothing
+    (repo / "hw" / "note.txt").write_text("x")
+    run("git", "add", ".", cwd=repo)
+    run("git", "commit", "-qm", "v3", cwd=repo)
+    same = tmp_path / "same"
+    cli.main(["diff", "--no-open", "--bom", "--out", str(same), "HEAD~1", "HEAD", "--", "hw"])
+    assert not same.exists() or "(BOM)" not in (same / "index.html").read_text(encoding="utf-8")
