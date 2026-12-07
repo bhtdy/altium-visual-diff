@@ -89,3 +89,19 @@ def test_primitives_of_a_polygon_pour_are_tagged_but_plane_edges_and_free_copper
     pcb.save(str(path))
     svg = render_bytes(path.read_bytes(), "board.PcbDoc").svg
     assert re.findall(r'data-polygon="(\d+)"', svg) == ["3"]
+
+
+def test_layer_names_lose_the_meaningless_board_layer_stack_prefix():
+    from altium_visual_diff.altium import _tidy_layer_names
+
+    svg = '<g data-layer-display-name="Board Layer Stack Bottom Overlay" data-layer-custom-name="Board Layer Stack Bottom Solder" data-layer-token="BOTTOMOVERLAY">'
+    assert _tidy_layer_names(svg) == '<g data-layer-display-name="Bottom Overlay" data-layer-custom-name="Bottom Solder" data-layer-token="BOTTOMOVERLAY">'
+    assert _tidy_layer_names('data-layer-display-name="Top Overlay"') == 'data-layer-display-name="Top Overlay"'
+
+
+def test_change_list_entries_carry_their_section_and_key_so_the_viewer_can_link_them_to_the_drawing():
+    from altium_visual_diff.altium import Change
+    from altium_visual_diff.report import _changes_html
+
+    page = _changes_html([Change("components", "changed", "U6", "U6", ["footprint: A -> B"]), Change("nets", "added", "GND", "GND")])
+    assert "<li data-section='components' data-key='U6'>" in page and "<li data-section='nets' data-key='GND'>" in page

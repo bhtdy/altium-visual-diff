@@ -339,10 +339,18 @@ def _annotate_mechanical_pairs(svg: str, pairs: dict[str, tuple[int, str]]) -> s
     return _LAYER_TAG.sub(tag, svg)
 
 
+_STACK_PREFIX = re.compile(r'(data-layer-(?:display|custom)-name=")Board Layer Stack\s+')
+
+
+def _tidy_layer_names(svg: str) -> str:
+    """Layers of a stack named "Board Layer Stack" come out as "Board Layer Stack Bottom Overlay"; the stack's name says nothing."""
+    return _STACK_PREFIX.sub(r"\1", svg)
+
+
 def _render(kind: str, doc, bounds=None) -> Rendered:
     if kind == SCH:
         return Rendered(kind, doc.to_svg(), snapshot_schematic(doc))
-    svg = _annotate_mechanical_pairs(_render_pcb_svg(doc, bounds), _mechanical_pairs(doc))
+    svg = _tidy_layer_names(_annotate_mechanical_pairs(_render_pcb_svg(doc, bounds), _mechanical_pairs(doc)))
     return Rendered(kind, svg, snapshot_pcb(doc))
 
 

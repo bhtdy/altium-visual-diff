@@ -62,6 +62,11 @@ __THEME_CSS__
   #markers rect { fill: rgba(255,152,0,.08); stroke: #ff9800; stroke-width: 1.5px; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
   #markers.hidden { display: none; }
   #stage.no-polygons [data-polygon] { display: none; }
+  aside li[data-section="components"] { cursor: pointer; border-radius: 3px; }
+  aside li[data-section="components"]:hover { background: rgba(25, 118, 210, .12); }
+  aside li.flash { background: rgba(255, 193, 7, .35); transition: background 1.6s ease-out; }
+  #markers rect.focus, #focusMark rect { fill: none; stroke: #ffb300; stroke-width: 3px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(38, 50, 56, .92); color: #fff; padding: 6px 14px; border-radius: 4px; font-size: 12px; display: none; z-index: 20; }
   #markers rect.current { stroke: #1976d2; fill: rgba(25,118,210,.10); stroke-dasharray: none; }
 </style>
 </head>
@@ -98,6 +103,7 @@ __THEME_CSS__
     __CHANGES__
   </aside>
 </main>
+<div id="toast"></div>
 <script>
 (function () {
   const stage = document.getElementById('stage');
@@ -141,15 +147,21 @@ __THEME_CSS__
     applyVb();
   }, { passive: false });
   let drag = null;
-  svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, vb: vb.slice() }; svg.setPointerCapture(e.pointerId); stage.classList.add('dragging'); });
+  svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, vb: vb.slice(), target: e.target, moved: false }; svg.setPointerCapture(e.pointerId); stage.classList.add('dragging'); });
   svg.addEventListener('pointermove', e => {
     if (!drag) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
     const s = Math.max(drag.vb[2] / svg.clientWidth, drag.vb[3] / svg.clientHeight);
     vb = [drag.vb[0] - (e.clientX - drag.x) * s, drag.vb[1] - (e.clientY - drag.y) * s, drag.vb[2], drag.vb[3]];
     applyVb();
   });
-  svg.addEventListener('pointerup', () => { drag = null; stage.classList.remove('dragging'); });
-  const fit = () => { vb = vb0.slice(); applyVb(); current = -1; markCurrent(); };
+  svg.addEventListener('pointerup', e => {
+    const clicked = drag && !drag.moved ? drag : null;
+    drag = null;
+    stage.classList.remove('dragging');
+    if (clicked) drawingClick(e, clicked.target);
+  });
+  const fit = () => { vb = vb0.slice(); applyVb(); current = -1; markCurrent(); focusMark.replaceChildren(); };
   document.getElementById('fit').onclick = fit;
 
   // --- changed-area clusters
@@ -216,7 +228,10 @@ __THEME_CSS__
   function goTo(i) {
     if (!clusters.length) return;
     current = (i + clusters.length) % clusters.length;
-    const c = clusters[current];
+    zoomTo(clusters[current]);
+    markCurrent();
+  }
+  function zoomTo(c) {
     const minSpan = Math.max(vb0[2], vb0[3]) / 12;
     const w = Math.max(c[2] - c[0], minSpan) * 1.6, h = Math.max(c[3] - c[1], minSpan) * 1.6;
     const aspect = svg.clientWidth / svg.clientHeight;
@@ -224,7 +239,7 @@ __THEME_CSS__
     if (W / H < aspect) W = H * aspect; else H = W / aspect;
     const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2;
     vb = [cx - W / 2, cy - H / 2, W, H];
-    applyVb(); markCurrent();
+    applyVb();
   }
   document.getElementById('next').onclick = () => goTo(current + 1);
   document.getElementById('prev').onclick = () => goTo(current - 1);
@@ -238,6 +253,79 @@ __THEME_CSS__
       computeClusters();
     };
   }
+  // --- components: a click on one in the drawing finds it in the list on the right, a click on a designator there centres it
+  const focusMark = document.createElementNS(NS, 'g');
+  focusMark.id = 'focusMark';
+  svg.appendChild(focusMark);
+  const toastBox = document.getElementById('toast');
+  let toastTimer = 0;
+  function toast(text) {
+    toastBox.textContent = text; toastBox.style.display = 'block';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.style.display = 'none'; }, 2600);
+  }
+  const compEls = new Map();
+  svg.querySelectorAll('[data-component]').forEach(el => {
+    const d = el.getAttribute('data-component');
+    if (!compEls.has(d)) compEls.set(d, []);
+    compEls.get(d).push(el);
+  });
+  // The box of a component in the drawing's own units, from the parts that are currently shown (layers can be switched off).
+  function componentBox(des) {
+    const inv = svg.getScreenCTM().inverse(), pt = svg.createSVGPoint();
+    let box = null;
+    for (const el of compEls.get(des) || []) {
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      pt.x = r.left; pt.y = r.top; const a = pt.matrixTransform(inv);
+      pt.x = r.right; pt.y = r.bottom; const b = pt.matrixTransform(inv);
+      const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+      box = box ? [Math.min(box[0], x0), Math.min(box[1], y0), Math.max(box[2], x1), Math.max(box[3], y1)] : [x0, y0, x1, y1];
+    }
+    return box;
+  }
+  function componentAt(e) {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    let best = null, area = Infinity;
+    for (const des of compEls.keys()) {
+      const b = componentBox(des);
+      if (!b || p.x < b[0] || p.x > b[2] || p.y < b[1] || p.y > b[3]) continue;
+      const a = (b[2] - b[0]) * (b[3] - b[1]);
+      if (a < area) { best = des; area = a; }
+    }
+    return best;
+  }
+  const listEntries = () => [...document.querySelectorAll('aside li[data-section="components"]')];
+  const baseName = key => key.replace(/ \(\d+\)$/, '');
+  function listEntryFor(des) {
+    return listEntries().find(li => li.dataset.key === des) || listEntries().find(li => baseName(li.dataset.key) === des);
+  }
+  function drawingClick(e, target) {
+    if (!compEls.size) return;
+    const hit = target && target.closest ? target.closest('[data-component]') : null;
+    const des = hit ? hit.getAttribute('data-component') : componentAt(e);
+    if (!des) return;
+    const entry = listEntryFor(des);
+    if (!entry) { toast(des + ': no component change is listed (its pads or tracks may still differ in the drawing)'); return; }
+    entry.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    entry.classList.remove('flash'); void entry.offsetWidth; entry.classList.add('flash');
+    setTimeout(() => entry.classList.remove('flash'), 1800);
+  }
+  function focusComponent(des) {
+    const box = componentBox(des);
+    focusMark.replaceChildren();
+    if (!box) { toast(des + ' is not in the drawing (or its layers are switched off)'); return; }
+    zoomTo(box);
+    const r = document.createElementNS(NS, 'rect'), pad = Math.max(box[2] - box[0], box[3] - box[1]) * 0.08 + 0.2;
+    r.setAttribute('x', box[0] - pad); r.setAttribute('y', box[1] - pad);
+    r.setAttribute('width', box[2] - box[0] + 2 * pad); r.setAttribute('height', box[3] - box[1] + 2 * pad);
+    focusMark.appendChild(r);
+  }
+  document.querySelectorAll('aside li[data-section="components"]').forEach(li => {
+    li.title = 'Click to centre this component in the drawing';
+    li.addEventListener('click', () => focusComponent(baseName(li.dataset.key) === li.dataset.key || compEls.has(li.dataset.key) ? li.dataset.key : baseName(li.dataset.key)));
+  });
+
   document.getElementById('showMarkers').onchange = e => markers.classList.toggle('hidden', !e.target.checked);
 
   // --- layers (PCB): the list is the draw order, top row = drawn last (in front); drag rows to reorder
@@ -453,6 +541,7 @@ __THEME_CSS__
       resetOrder();
       refresh();
       markers.replaceChildren();
+      focusMark.replaceChildren();
       current = -1;
       computeClusters();
     }

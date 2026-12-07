@@ -76,3 +76,17 @@ def test_polygon_pour_elements_keep_their_polygon_tag_so_the_viewer_can_hide_the
     tag = lambda svg: svg.replace("<line ", '<line data-polygon="3" data-layer-id="1" ')
     svg, _ = diff_svg(tag(OLD), tag(NEW))
     assert svg.count('data-polygon="3"') == 3 and "data-layer-id" not in svg
+
+
+def test_a_layer_that_only_one_side_has_is_still_a_layer_of_the_diff():
+    old = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="scene">
+<g id="layer-TOP" data-layer-name="TOP"><line x1="0" y1="0" x2="1" y2="1" stroke="red"/></g>
+<g id="layer-MECH9" data-layer-name="MECH9" data-color="#ff0000"><line x1="5" y1="5" x2="6" y2="6" stroke="red"/></g></g></svg>"""
+    new = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="scene">
+<g id="layer-TOP" data-layer-name="TOP"><line x1="0" y1="0" x2="1" y2="1" stroke="red"/></g>
+<g id="layer-MECH12" data-layer-name="MECH12"><line x1="7" y1="7" x2="8" y2="8" stroke="red"/></g></g></svg>"""
+    svg, stats = diff_svg(old, new)
+    assert (stats.added, stats.removed) == (1, 1)
+    removed_layer = svg[svg.index('id="layer-MECH9"'):]
+    assert 'data-layer-name="MECH9"' in removed_layer and "gad-rem" in removed_layer.split("</g>")[0]
+    assert 'data-layer-name="MECH12"' in svg

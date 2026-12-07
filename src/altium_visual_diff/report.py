@@ -97,7 +97,7 @@ def _changes_html(changes: list[Change]) -> str:
     for section, items in sections.items():
         out.append(f"<h2>{html.escape(section)} ({len(items)})</h2><ul>")
         for c in items[:MAX_ITEMS_PER_SECTION]:
-            out.append(f"<li><span class='badge {c.action}'>{sign[c.action]}</span>{html.escape(c.label)}")
+            out.append(f"<li data-section='{html.escape(section, quote=True)}' data-key='{html.escape(c.key, quote=True)}'><span class='badge {c.action}'>{sign[c.action]}</span>{html.escape(c.label)}")
             for d in c.details:
                 out.append(f"<div class='detail'>{html.escape(d)}</div>")
             out.append("</li>")

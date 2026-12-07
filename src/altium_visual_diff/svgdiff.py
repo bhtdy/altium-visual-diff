@@ -227,6 +227,11 @@ def diff_svg(old_svg: str | None, new_svg: str | None, skip_identical_layers: bo
                 if pid and pid in ids and _local(ids[pid].tag) == "g":
                     target = ids[pid]
                     break
+                if pid and pid.startswith("layer-") and _local(parent.tag) == "g":
+                    # A layer that only the old document has (it was removed): keep it as a layer of its own so it can still be switched on.
+                    target = ET.SubElement(fallback, parent.tag, dict(parent.attrib))
+                    ids[pid] = target
+                    break
             clone = copy.deepcopy(el)
             _add_class(clone, "gad-rem")
             target.append(clone)
