@@ -25,13 +25,14 @@ EXCLUDED_KINDS = {"GRAPHICAL", "STANDARD_NO_BOM", "NET_TIE_NO_BOM"}
 
 COLUMNS = (
     ("designator", "Designator"),
+    ("quantity", "Qty"),
     ("item", "Item Number"),
     ("name", "Name"),
     ("description", "Description"),
     ("manufacturer", "Manufacturer"),
     ("mpn", "Manufacturer Part Number"),
 )
-_TEXT_FIELDS = [key for key, _ in COLUMNS if key != "designator"]
+_TEXT_FIELDS = [key for key, _ in COLUMNS if key not in ("designator", "quantity")]
 
 # A cell is a list of (text, kind) segments; kind is "" (unchanged), "old" (struck through, red), "new" (red) or "arrow".
 Segments = list[tuple[str, str]]
@@ -281,6 +282,7 @@ class Row:
     cells: dict[str, Segments]
     sort: list = field(default_factory=list)
     label: str = ""
+    designators: list[str] = field(default_factory=list)
     details: list[str] = field(default_factory=list)   # what differs, in words (for the index page and the cache)
 
 
@@ -309,13 +311,13 @@ def _row(designator: str, old: dict | None, new: dict | None) -> Row:
     if old is None or new is None:
         kind = "new" if old is None else "old"
         values = new or old
-        cells = {"designator": [(designator, kind)], **{key: ([(values[key], kind)] if values[key] else []) for key in _TEXT_FIELDS}}
+        cells = {"designator": [(designator, kind)], "quantity": [("1", kind)], **{key: ([(values[key], kind)] if values[key] else []) for key in _TEXT_FIELDS}}
         status, details = ("added" if old is None else "removed"), []
     else:
-        cells = {"designator": [(designator, "")], **{key: _scalar(old[key], new[key], _same(key, old[key], new[key])) for key in _TEXT_FIELDS}}
+        cells = {"designator": [(designator, "")], "quantity": [("1", "")], **{key: _scalar(old[key], new[key], _same(key, old[key], new[key])) for key in _TEXT_FIELDS}}
         details = [f"{names[key]}: {old[key] or '(none)'} -> {new[key] or '(none)'}" for key in _TEXT_FIELDS if not _same(key, old[key], new[key])]
         status = "changed" if details else "same"
-    return Row(status, cells, natural(designator), f"{designator}  {(new or old)['name']}", details)
+    return Row(status, cells, natural(designator), f"{designator}  {(new or old)['name']}", [designator], details)
 
 
 def compare(old: Bom | None, new: Bom | None) -> list[Row]:
@@ -325,9 +327,44 @@ def compare(old: Bom | None, new: Bom | None) -> list[Row]:
     return [_row(d, old.components.get(d), new.components.get(d)) for d in designators]
 
 
+def _ranges(designators: list[str]) -> list[str]:
+    """R1, R2, R3, R5 -> R1-R3, R5 (a run of two or more consecutive numbers with one prefix is a range)."""
+    parsed = [(re.fullmatch(r"(.*?)(\d+)", d), d) for d in designators]
+    out: list[str] = []
+    i = 0
+    while i < len(parsed):
+        j = i
+        match = parsed[i][0]
+        while (
+            match and j + 1 < len(parsed) and parsed[j + 1][0] and parsed[j + 1][0].group(1) == match.group(1)
+            and int(parsed[j + 1][0].group(2)) == int(parsed[j][0].group(2)) + 1
+        ):
+            j += 1
+        out.append(f"{parsed[i][1]}-{parsed[j][1]}" if j > i else parsed[i][1])
+        i = j + 1
+    return out
+
+
+def group(rows: list[Row]) -> list[Row]:
+    """Components that look the same and changed the same way share one row (designators as ranges, with their quantity)."""
+    groups: dict[tuple, list[Row]] = {}
+    for row in rows:
+        key = (row.status, *(tuple(row.cells[k]) for k in _TEXT_FIELDS))
+        groups.setdefault(key, []).append(row)
+    merged = []
+    for members in groups.values():
+        first = members[0]
+        designators = sorted((d for r in members for d in r.designators), key=natural)
+        kind = {"added": "new", "removed": "old"}.get(first.status, "")
+        cells = dict(first.cells, designator=[(", ".join(_ranges(designators)), kind)], quantity=[(str(len(designators)), kind)])
+        label = f"{', '.join(_ranges(designators))}  {first.label.split('  ', 1)[-1]}"
+        merged.append(Row(first.status, cells, natural(designators[0]), label, designators, first.details))
+    return sorted(merged, key=lambda r: r.sort)
+
+
 def changes_of(rows: list[Row]) -> list[Change]:
-    """One change per differing component, for the index page and the cache (the table itself carries the detail)."""
-    return [Change("Components", row.status, row.label, row.label, row.details) for row in rows if row.status != "same"]
+    """One change per differing line, for the index page and the cache (the table itself carries the detail)."""
+    return [Change("Components", row.status, row.label, row.label, row.details) for row in group(rows) if row.status != "same"]
 
 
 def summary(old: Bom | None, new: Bom | None) -> str:

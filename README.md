@@ -22,10 +22,11 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   widths. The page lists what was added, removed or changed with old and new values, next to the text diff. Values that are rewritten on
   every save (the BOM date and file name) are ignored. Git already detects renames of these files, so they are not paired by content.
 * **Project BOM diff** (`bom-diff [revision | A..B] [project | folder]`): a redline table of the components of every project in the
-  folder, one row per designator (column 1) with the item number, name, description, manufacturer and manufacturer part number. A changed
+  folder, designator in column 1, with the quantity, item number, name, description, manufacturer and manufacturer part number. A changed
   value shows the old one struck through in red, an arrow and the new one in green (`CC0805-OLD` &rarr; `CC0805-NEW`), so a swapped part
-  is one row; a new component is a green row, a removed one a red struck-through row. Unchanged components are hidden until *Show
-  unchanged lines* is ticked, and the columns can be resized by dragging the edge of a heading. The BOM is built from the project's
+  is one row; a new component is a green row, a removed one a red struck-through row. With *Group identical lines* ticked (the default) components that look the
+  same and changed the same way share one row (`R3-R5`, quantity 3); unticked, every designator has its own row. Unchanged components are
+  hidden until *Show unchanged lines* is ticked, and the columns can be resized by dragging the edge of a heading. The BOM is built from the project's
   schematic sheets (`.SchDoc` and `.Sch`); `=Parameter` and `=ProjectNum+'-01-'+ProjectRev` item numbers and comments are resolved from the
   component and project parameters. Graphical and "no BOM" parts are left out, mechanical ones are listed like Altium does. The sheets only
   name suppliers, so the manufacturer and its part number come from the part choices in the project's `.BomDoc`, found by the supplier part

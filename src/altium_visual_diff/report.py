@@ -179,20 +179,24 @@ def _segments_html(segments: list[tuple[str, str]]) -> str:
 
 
 def _bom_table_html(rows: list) -> str:
-    from .bomdiff import COLUMNS
+    from .bomdiff import COLUMNS, group
 
-    head = "".join(f"<th>{html.escape(name)}</th>" for _, name in COLUMNS)
-    body = []
-    for row in rows:
-        cells = "".join(f"<td class='{key}'>{_segments_html(row.cells[key])}</td>" for key, _ in COLUMNS)
-        body.append(f"<tr class='{row.status}'>{cells}</tr>")
     if not rows:
         return "<p class='none'>Neither side has any components.</p>"
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+    head = "".join(f"<th>{html.escape(name)}</th>" for _, name in COLUMNS)
+
+    def table(shown: list, css: str) -> str:
+        body = []
+        for row in shown:
+            cells = "".join(f"<td class='{key}'>{_segments_html(row.cells[key])}</td>" for key, _ in COLUMNS)
+            body.append(f"<tr class='{row.status}'>{cells}</tr>")
+        return f"<table class='{css}'><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+    return table(group(rows), "grouped") + table(rows, "single")
 
 
 def compose_bom_report(label: str, status: str, rows: list, changes: list[Change], summary: str = "") -> tuple[FileReport, str]:
-    """The redline page of a BOM comparison: one table, a row per component, old values struck through in red before the new ones."""
+    """The redline page of a BOM comparison: a row per component or per group of identical ones, old values struck through in red before the new ones."""
     report = FileReport(label, _STATUS.get(status, status), changes=changes, summary=summary)
     counts = {a: sum(r.status == a for r in rows) for a in ("added", "removed", "changed")}
     meta = (

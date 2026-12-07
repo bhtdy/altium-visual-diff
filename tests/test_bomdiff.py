@@ -96,6 +96,30 @@ def test_unchanged_parts_are_not_changes_and_dropped_ones_are_struck_out_whole(m
     assert [r.cells["designator"][0][0] for r in bomdiff.compare(a, b)] == ["C1", "L1", "R1"]
 
 
+def test_components_that_look_the_same_and_changed_the_same_way_share_one_row_of_designator_ranges(monkeypatch):
+    def parts(mpn, numbers):
+        return [part(f"R{n}", **{"Item Number": "A-1", "Comment": "4K7", "Manufacturer Part Number 1": mpn}) for n in numbers]
+
+    old = bom_from(monkeypatch, parts("OLD", [1, 2, 3, 5, 10]) + parts("KEEP", [20, 21]))
+    new = bom_from(monkeypatch, parts("NEW", [1, 2, 3, 5, 10]) + parts("KEEP", [20, 21]))
+    grouped = bomdiff.group(bomdiff.compare(old, new))
+    swapped, kept = grouped
+    assert swapped.status == "changed" and swapped.cells["designator"] == [("R1-R3, R5, R10", "")] and swapped.cells["quantity"] == [("5", "")]
+    assert swapped.cells["mpn"] == [("OLD", "old"), (" \u2192 ", "arrow"), ("NEW", "new")]
+    assert kept.status == "same" and kept.cells["designator"] == [("R20-R21", "")]
+    # the change list names the group once, not each designator
+    (change,) = bomdiff.changes_of(bomdiff.compare(old, new))
+    assert change.label.startswith("R1-R3, R5, R10")
+
+
+def test_grouped_added_parts_are_green_and_a_different_change_is_a_different_row(monkeypatch):
+    old = bom_from(monkeypatch, [part("R1", Comment="a")])
+    new = bom_from(monkeypatch, [part("R1", Comment="b"), part("R2", Comment="c"), part("R3", Comment="c"), part("R4", Comment="d")])
+    rows = bomdiff.group(bomdiff.compare(old, new))
+    assert [(r.status, r.cells["designator"][0][0]) for r in rows] == [("changed", "R1"), ("added", "R2-R3"), ("added", "R4")]
+    assert rows[1].cells["designator"] == [("R2-R3", "new")] and rows[1].cells["quantity"] == [("2", "new")]
+
+
 def test_designators_sort_naturally(monkeypatch):
     bom = bom_from(monkeypatch, [part("R10"), part("R2"), part("R1")])
     assert [r.cells["designator"][0][0] for r in bomdiff.compare(bom, bom)] == ["R1", "R2", "R10"]
@@ -154,7 +178,7 @@ def test_the_command_writes_a_redline_table_per_project_and_opens_nothing_for_id
     assert cli.main(["bom-diff", "--no-open", "--out", str(out), "HEAD~1", "HEAD", "--", "hw"]) == 0
     page = (out / "file-1.html").read_text(encoding="utf-8")
     assert "hw/board.PrjPcb (BOM)" in (out / "index.html").read_text(encoding="utf-8")
-    assert "<th>Manufacturer Part Number</th>" in page and "<th>Supplier" not in page and "<ins>C1</ins>" in page and "col-resize" in page
+    assert "<th>Manufacturer Part Number</th>" in page and "<th>Supplier" not in page and "<ins>C1</ins>" in page and "col-resize" in page and "id=\"group\" checked" in page and "<table class='grouped'>" in page and "<table class='single'>" in page
     assert "1 -&gt; 2 parts" in page
 
     # nothing changed between a revision and itself

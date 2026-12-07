@@ -37,10 +37,12 @@ __THEME_CSS__
   tr.added { background: var(--row-add); }
   tr.removed { background: var(--row-del); }
   body.changes-only tr.same { display: none; }
+  body.grouped table.single, body:not(.grouped) table.grouped { display: none; }
+  td.quantity { text-align: right; }
   .none { padding: 24px 12px; color: var(--faint); font-style: italic; }
 </style>
 </head>
-<body class="changes-only">
+<body class="changes-only grouped">
 <header>
   <h1>__TITLE__</h1>
   <span class="meta">__META__</span>
@@ -48,6 +50,7 @@ __THEME_CSS__
   <span style="margin-left:auto"><button id="themeBtn" title="Switch between the dark and light theme">Dark / light</button></span>
 </header>
 <div class="bar">
+  <label><input type="checkbox" id="group" checked> Group identical lines</label>
   <label><input type="checkbox" id="showSame"> Show unchanged lines</label>
   <span class="legend"><span class="old">removed or replaced</span> &nbsp; <span class="arrow">&rarr;</span> &nbsp; <span class="new">added or new value</span> &nbsp; &middot; drag the edge of a heading to resize a column</span>
 </div>
@@ -60,31 +63,39 @@ document.getElementById('themeBtn').onclick = function () {
   root.dataset.canvas = dark ? 'dark' : 'light';
 };
 (function () {
-  var table = document.querySelector('table');
-  if (!table) return;
-  var heads = Array.prototype.slice.call(table.querySelectorAll('th'));
-  var widths = heads.map(function (th) { return Math.min(Math.max(th.offsetWidth, 90), 420); });
+  var tables = Array.prototype.slice.call(document.querySelectorAll('table'));
+  if (!tables.length) return;
+  var heads = Array.prototype.slice.call(tables[0].querySelectorAll('th'));
+  var widths = heads.map(function (th) { return Math.min(Math.max(th.offsetWidth, th.textContent.length * 8 + 28), 420); });
   function apply() {
-    heads.forEach(function (th, i) { th.style.width = widths[i] + 'px'; });
-    table.style.width = widths.reduce(function (a, b) { return a + b; }, 0) + 'px';
+    var total = widths.reduce(function (a, b) { return a + b; }, 0);
+    tables.forEach(function (table) {
+      table.querySelectorAll('th').forEach(function (th, i) { th.style.width = widths[i] + 'px'; });
+      table.style.width = total + 'px';
+    });
   }
-  table.classList.add('sized');
-  apply();
-  heads.forEach(function (th, i) {
-    var grip = document.createElement('div');
-    grip.className = 'grip';
-    th.appendChild(grip);
-    grip.addEventListener('mousedown', function (e) {
-      var startX = e.clientX, startW = widths[i];
-      grip.classList.add('drag');
-      function move(ev) { widths[i] = Math.max(40, startW + ev.clientX - startX); apply(); }
-      function up() { grip.classList.remove('drag'); document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
-      document.addEventListener('mousemove', move);
-      document.addEventListener('mouseup', up);
-      e.preventDefault();
+  tables.forEach(function (table) {
+    table.classList.add('sized');
+    table.querySelectorAll('th').forEach(function (th, i) {
+      var grip = document.createElement('div');
+      grip.className = 'grip';
+      th.appendChild(grip);
+      grip.addEventListener('mousedown', function (e) {
+        var startX = e.clientX, startW = widths[i];
+        grip.classList.add('drag');
+        function move(ev) { widths[i] = Math.max(40, startW + ev.clientX - startX); apply(); }
+        function up() { grip.classList.remove('drag'); document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', up);
+        e.preventDefault();
+      });
     });
   });
+  apply();
 })();
+document.getElementById('group').onchange = function () {
+  document.body.classList.toggle('grouped', this.checked);
+};
 document.getElementById('showSame').onchange = function () {
   document.body.classList.toggle('changes-only', !this.checked);
 };
