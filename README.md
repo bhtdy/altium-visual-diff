@@ -14,6 +14,7 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   mirrors the board to view it from the bottom so the bottom overlay reads correctly (and bottom layers are drawn in front),
   and "Layer colours in Diff mode" tints unchanged geometry with its layer colour instead of grey.
   Click a component in the drawing and the list on the right scrolls to its changes; click a component in that list and the drawing centres on it.
+  Ctrl+F (or F3) opens a designator search in a schematic or board page: matches (exact first, then by prefix and substring) are selected and centred as you type, Enter / Shift+Enter move to the next / previous one and Esc closes the box. Dragging the drawing never selects its text.
   The toolbar has a tool palette: *Select* (`v`, the default: a click selects the component, a drag still pans) and *Pan* (`h`: clicks do
   nothing). With *Cross-reference* ticked, selecting a component in a schematic also selects it in the board of the same diff and the
   other way round (by designator): an already open tab of that document is updated, otherwise it is opened in a tab of its own (inside Altium when the report is shown by the Altium extension, which opens the tab itself; Altium's embedded browser would send `window.open` to the system browser). The checkbox is ticked by default. It needs

@@ -67,10 +67,17 @@ __THEME_CSS__
   aside li[data-section="components"]:hover { background: rgba(25, 118, 210, .12); }
   aside li.flash { background: rgba(255, 193, 7, .35); transition: background 1.6s ease-out; }
   #markers rect.focus, #focusMark rect { fill: none; stroke: #ffb300; stroke-width: 3px; vector-effect: non-scaling-stroke; pointer-events: none; }
+  /* Dragging the drawing must never select the text of the sheet or board (each component's designator and values are text). */
+  #stage, #stage * { -webkit-user-select: none; -moz-user-select: none; user-select: none; -webkit-user-drag: none; }
   #stage.tool-pan { cursor: grab; }
   #stage.tool-select { cursor: default; }
   #focusMark rect { animation: focusPulse 1.2s ease-out 2; }
   @keyframes focusPulse { 0% { stroke-width: 9px; opacity: .5; } 100% { stroke-width: 3px; opacity: 1; } }
+  #findBar { position: fixed; top: 112px; right: 24px; z-index: 30; display: none; align-items: center; gap: 6px; padding: 6px 8px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+  #findBar.open { display: flex; }
+  #findBar input { width: 170px; }
+  #findBar .count { min-width: 64px; color: var(--muted); font-size: 12px; text-align: right; }
+  #findBar .count.none { color: #e53935; }
   #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(38, 50, 56, .92); color: #fff; padding: 6px 14px; border-radius: 4px; font-size: 12px; display: none; z-index: 20; }
   #markers rect.current { stroke: #1976d2; fill: rgba(25,118,210,.10); stroke-dasharray: none; }
 </style>
@@ -113,6 +120,13 @@ __THEME_CSS__
     __CHANGES__
   </aside>
 </main>
+<div id="findBar" role="search">
+  <input id="findInput" type="text" placeholder="Find designator" spellcheck="false" autocomplete="off" title="Enter: next match, Shift+Enter: previous, Esc: close">
+  <span class="count" id="findCount"></span>
+  <button id="findPrev" title="Previous match (Shift+Enter)">&uarr;</button>
+  <button id="findNext" title="Next match (Enter)">&darr;</button>
+  <button id="findClose" title="Close (Esc)">&times;</button>
+</div>
 <div id="toast"></div>
 <script>
 (function () {
@@ -157,6 +171,9 @@ __THEME_CSS__
     applyVb();
   }, { passive: false });
   let drag = null;
+  svg.addEventListener('selectstart', e => e.preventDefault());
+  svg.addEventListener('dragstart', e => e.preventDefault());
+  svg.addEventListener('mousedown', e => e.preventDefault());   // also keeps a half-made selection elsewhere from being extended over the drawing
   svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, vb: vb.slice(), target: e.target, moved: false }; svg.setPointerCapture(e.pointerId); stage.classList.add('dragging'); });
   svg.addEventListener('pointermove', e => {
     if (!drag) return;
@@ -415,6 +432,40 @@ __THEME_CSS__
     selectComponent(m.des, { zoom: true, list: true, link: false });
     channel.postMessage({ ack: true, from: here });
   };
+  // --- find a designator (Ctrl+F)
+  const findBar = document.getElementById('findBar'), findInput = document.getElementById('findInput'), findCount = document.getElementById('findCount');
+  let matches = [], matchAt = -1;
+  const rank = (d, q) => (d.toLowerCase() === q ? 0 : d.toLowerCase().startsWith(q) ? 1 : 2);
+  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  function findMatches() {
+    const q = findInput.value.trim().toLowerCase();
+    matches = q ? [...compEls.keys()].filter(d => d.toLowerCase().includes(q)).sort((a, b) => (rank(a, q) - rank(b, q)) || natural(a, b)) : [];
+    matchAt = -1;
+  }
+  function showMatch(step) {
+    if (!matches.length) { findCount.textContent = findInput.value.trim() ? 'no match' : ''; findCount.classList.toggle('none', !!findInput.value.trim()); return; }
+    matchAt = (matchAt + step + matches.length) % matches.length;
+    findCount.classList.remove('none');
+    findCount.textContent = (matchAt + 1) + ' / ' + matches.length;
+    selectComponent(matches[matchAt], { zoom: true, list: true, link: false });
+  }
+  function openFind() {
+    findBar.classList.add('open');
+    findInput.focus(); findInput.select();
+    if (findInput.value) { findMatches(); showMatch(1); }
+  }
+  function closeFind() { findBar.classList.remove('open'); findInput.blur(); }
+  if (compEls.size) {
+    findInput.addEventListener('input', () => { findMatches(); showMatch(1); });
+    findInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); if (!matches.length) findMatches(); showMatch(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+    });
+    document.getElementById('findNext').onclick = () => { if (!matches.length) findMatches(); showMatch(1); };
+    document.getElementById('findPrev').onclick = () => { if (!matches.length) findMatches(); showMatch(-1); };
+    document.getElementById('findClose').onclick = closeFind;
+    window.__openFind = openFind;
+  }
   const fromHash = () => {
     const m = /(?:^|[#&])xref=([^&]*)/.exec(location.hash);
     if (m && compEls.size) selectComponent(decodeURIComponent(m[1]), { zoom: true, list: true, link: false });
@@ -660,6 +711,7 @@ __THEME_CSS__
   }
 
   document.addEventListener('keydown', e => {
+    if (window.__openFind && ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' || e.key === 'F3')) { e.preventDefault(); window.__openFind(); return; }
     if (e.target.tagName === 'INPUT') return;
     const k = e.key.toLowerCase();
     if (k === 'n') goTo(current + 1);
