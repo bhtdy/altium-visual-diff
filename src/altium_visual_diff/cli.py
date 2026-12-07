@@ -569,7 +569,7 @@ def cmd_bom_diff(args: argparse.Namespace) -> int:
 def cmd_difftool(args: argparse.Namespace) -> int:
     shown = args.merged or args.remote
     if candidate_kind(shown) is None and candidate_kind(args.remote) is None and candidate_kind(args.local) is None and not any(
-        lib_kind(p) for p in (shown, args.remote, args.local)
+        lib_kind(p) or text_kind(p) for p in (shown, args.remote, args.local)
     ):
         print(f"altium-visual-diff: skipping non-Altium file {shown}", file=sys.stderr)
         return 0

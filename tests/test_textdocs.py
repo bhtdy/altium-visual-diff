@@ -258,3 +258,13 @@ def test_a_missing_library_in_the_tool_is_reported_with_what_to_do(tmp_path):
     report = build_error_report("a.PcbDoc", "M", "No module named 'altium_monkey.sch_compiled_design'", 1, tmp_path)
     assert "Install-AltiumVcs.ps1" in report.error and "No module named" in report.error
     assert "Install-AltiumVcs" not in build_error_report("a.PcbDoc", "M", "bad record", 2, tmp_path).error
+
+def test_git_difftool_handles_project_files_output_jobs_and_boms(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALTIUM_VCS_NO_OPEN", "1")
+    monkeypatch.chdir(tmp_path)
+    old, new = tmp_path / "old.PrjPcb", tmp_path / "new.PrjPcb"
+    old.write_bytes(b"[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=A.SchDoc\r\n")
+    new.write_bytes(b"[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=A.SchDoc\r\n\r\n[Document2]\r\nDocumentPath=B.SchDoc\r\n")
+    monkeypatch.setattr(cli, "_default_out", lambda name: tmp_path / name)
+    assert cli.main(["difftool", str(old), str(new), "board.PrjPcb", "--no-open"]) == 0
+    assert "B.SchDoc" in (tmp_path / "altium-difftool" / "board.PrjPcb" / "file-1.html").read_text(encoding="utf-8")
