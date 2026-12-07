@@ -16,7 +16,7 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   Click a component in the drawing and the list on the right scrolls to its changes; click a component in that list and the drawing centres on it.
   The toolbar has a tool palette: *Select* (`v`, the default: a click selects the component, a drag still pans) and *Pan* (`h`: clicks do
   nothing). With *Cross-reference* ticked, selecting a component in a schematic also selects it in the board of the same diff and the
-  other way round (by designator): an already open tab of that document is updated, otherwise it is opened in a tab of its own. It needs
+  other way round (by designator): an already open tab of that document is updated, otherwise it is opened in a tab of its own (inside Altium when the report is shown by the Altium extension, which opens the tab itself; Altium's embedded browser would send `window.open` to the system browser). The checkbox is ticked by default. It needs
   the schematic and the board in one run (`altium-visual-diff diff`, or *Visual diff of all Altium files*).
   "Polygon pours" hides every polygon fill (solid regions and hatch tracks) when a pour buries the other changes; the change
   markers and Prev/Next then skip them too.

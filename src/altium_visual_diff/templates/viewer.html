@@ -383,17 +383,28 @@ __THEME_CSS__
     matches.sort((a, b) => (dir(b) === dir({ label: document.title }) ? 1 : 0) - (dir(a) === dir({ label: document.title }) ? 1 : 0));
     sendTo(matches[0], des);
   }
+  // Served by the Altium extension (/r/...): its server opens the page in a tab the way the report itself was opened, in Altium's own
+  // browser or the system one. window.open from Altium's embedded browser would leave for the system browser.
+  const hosted = /^\/r\//.test(location.pathname);
+  function openPage(target, des, windowName) {
+    const fallback = () => window.open(target.page + '#xref=' + encodeURIComponent(des), windowName);
+    if (!hosted) { fallback(); return; }
+    fetch(folder + '@open?page=' + encodeURIComponent(target.page) + '&xref=' + encodeURIComponent(des), { method: 'POST' })
+      .then(r => { if (!r.ok) fallback(); })
+      .catch(fallback);
+  }
   function sendTo(target, des) {
     const windowName = 'altium-xref:' + folder + target.page;
-    const open = () => window.open(target.page + '#xref=' + encodeURIComponent(des), windowName);
-    if (!channel) { open(); return; }
+    if (!channel) { openPage(target, des, windowName); return; }
     let answered = false;
     const onAnswer = e => { if (e.data && e.data.ack && e.data.from === target.page) answered = true; };
     channel.addEventListener('message', onAnswer);
     channel.postMessage({ to: target.page, from: here, des, windowName });
     setTimeout(() => {
       channel.removeEventListener('message', onAnswer);
-      if (!answered) { open(); return; }
+      if (!answered) { openPage(target, des, windowName); return; }
+      // The tab is open and now shows the component. Bringing it to the front is only possible from a normal browser window.
+      if (hosted) { toast(des + ' is selected in ' + (target.label || target.page).split('/').pop() + ' (switch to its tab)'); return; }
       try { const w = window.open('', windowName); if (w) w.focus(); } catch (err) { /* the tab is already updated */ }
     }, 250);
   }
