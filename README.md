@@ -32,7 +32,7 @@ Works with **Git** (including Git LFS) and **Subversion**, and gives you:
   schematic sheets (`.SchDoc` and `.Sch`); `=Parameter` and `=ProjectNum+'-01-'+ProjectRev` item numbers and comments are resolved from the
   component and project parameters. Graphical and "no BOM" parts are left out, mechanical ones are listed like Altium does. The sheets only
   name suppliers, so the manufacturer and its part number come from the part choices in the project's `.BomDoc`, found by the supplier part
-  number (a part that is not in the BomDoc yet shows no manufacturer until the BomDoc is updated in Altium). "Yageo" and "Yageo Group" count
+  number (a part the BomDoc of one side does not know, because it was committed before the BomDoc was refreshed, takes its manufacturer from the BomDoc of the other side; if the supplier part number picks no choice, the manufacturer part most choices name is used). "Yageo" and "Yageo Group" count
   as one manufacturer. With no revision the pristine copy (HEAD, or BASE in Subversion) is compared with the working tree. `diff --bom` adds the BOM page of every project whose BOM differs to the report of a normal diff. Limits: no
   assembly variants (fitted / not fitted), no expansion of repeated sheets or channels, and no lifecycle, prices or stock (Altium looks those
   up online and does not store them in the project).

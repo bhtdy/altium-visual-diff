@@ -217,25 +217,41 @@ def _first(params: dict[str, str], *names: str) -> str:
     return next((folded[n.lower()] for n in names if n.lower() in folded), "")
 
 
-def sourcing(libref: str, params: dict[str, str], choices: dict[str, list[dict[str, str]]]) -> dict[str, str]:
+def _most_common_part(options: list[dict[str, str]]) -> dict[str, str] | None:
+    """The manufacturer part most of the choices name (the first of equally common ones)."""
+    counts: dict[tuple[str, str], int] = {}
+    for o in options:
+        key = (o.get("MANUFACTURER", ""), o.get("MANUFACTURERPARTNO", ""))
+        if key[1]:
+            counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return None
+    manufacturer, mpn = max(counts, key=lambda k: counts[k])
+    return {"MANUFACTURER": manufacturer, "MANUFACTURERPARTNO": mpn}
+
+
+def sourcing(
+    libref: str,
+    params: dict[str, str],
+    choices: dict[str, list[dict[str, str]]],
+    other: dict[str, list[dict[str, str]]] | None = None,
+) -> dict[str, str]:
     """Manufacturer, manufacturer part number, supplier and supplier part number of a component: what the sheet names, completed from
-    the BOM document's part choice that has the same supplier part number (the first choice when the sheet names no supplier)."""
+    the part choices of the project's BOM document (.BomDoc), where Altium keeps them. In order of preference: the choice with the same
+    supplier part number, the same in the BOM document of the other side of the comparison (a committed BomDoc that was not refreshed after
+    a part was added knows nothing about it), the manufacturer part most of the choices name, and the same from the other side."""
     supplier, spn = _first(params, "Supplier 1"), _first(params, "Supplier Part Number 1")
     manufacturer = _first(params, "Manufacturer 1", "Manufacturer")
     mpn = _first(params, "Manufacturer Part Number 1", "Manufacturer Part Number", "MPN")
-    options = choices.get(libref, [])
-    pick = None
-    if spn:
-        pick = next((o for o in options if o.get("SUPPLIERPARTNO", "").lower() == spn.lower()), None)
-    elif options:
-        pick = options[0]
+    own = choices.get(libref, [])
+    theirs = (other or {}).get(libref, [])
+    by_spn = lambda options: next((o for o in options if spn and o.get("SUPPLIERPARTNO", "").lower() == spn.lower()), None)
+    pick = by_spn(own) or by_spn(theirs)
+    if pick is None and not spn:
+        pick = (own or theirs or [None])[0]
     if pick is None:
-        # the supplier part number is not among the choices (a supplier the BOM document did not list): the manufacturer part is still known
-        # when every choice names the same one
-        parts = {(o.get("MANUFACTURER", ""), o.get("MANUFACTURERPARTNO", "")) for o in options}
-        if len(parts) == 1:
-            manufacturer, mpn = manufacturer or next(iter(parts))[0], mpn or next(iter(parts))[1]
-    else:
+        pick = _most_common_part(own) or _most_common_part(theirs)
+    if pick is not None:
         manufacturer = manufacturer or pick.get("MANUFACTURER", "")
         mpn = mpn or pick.get("MANUFACTURERPARTNO", "")
         supplier = pick.get("SUPPLIER") or supplier
@@ -243,11 +259,13 @@ def sourcing(libref: str, params: dict[str, str], choices: dict[str, list[dict[s
     return {"manufacturer": manufacturer, "mpn": mpn, "supplier": supplier, "spn": spn}
 
 
-def build_bom(inputs: Inputs) -> Bom:
+def build_bom(inputs: Inputs, other: Inputs | None = None) -> Bom:
+    """The BOM of one side; ``other`` is the other side of the comparison, whose BOM document can supply what this one lacks."""
     bom = Bom(sheets=sum(1 for d in inputs.sheets.values() if d is not None))
     bom.missing = [rel for rel, data in inputs.sheets.items() if data is None] + inputs.outside
     project = project_parameters(inputs.project)
     choices = part_choices(inputs.boms)
+    other_choices = part_choices(other.boms) if other is not None else None
     for rel, data in inputs.sheets.items():
         if data is None:
             continue
@@ -256,7 +274,7 @@ def build_bom(inputs: Inputs) -> Bom:
                 bom.skipped += 1
                 continue
             params = {k: v for k, v in c["params"].items() if v.strip()}
-            made = sourcing(c["library reference"], params, choices)
+            made = sourcing(c["library reference"], params, choices, other_choices)
             values = {
                 "item": resolve(params.get("Item Number", ""), params, project),
                 "name": resolve(params.get("Comment") or c["library reference"], params, project),

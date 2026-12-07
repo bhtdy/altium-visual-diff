@@ -526,8 +526,8 @@ def _bom_reports(args: argparse.Namespace, targets: list[str], out_dir: Path, fi
                 print("    cached", file=sys.stderr, flush=True)
                 report, page = hit
             else:
-                old_bom = bomdiff.build_bom(old_in) if old_in.project is not None else None
-                new_bom = bomdiff.build_bom(new_in) if new_in.project is not None else None
+                old_bom = bomdiff.build_bom(old_in, new_in) if old_in.project is not None else None
+                new_bom = bomdiff.build_bom(new_in, old_in) if new_in.project is not None else None
                 for side, bom in ((old_side, old_bom), (new_side, new_bom)):
                     if bom is not None and bom.missing:
                         print(f"    {side.label}: sheets not found: {', '.join(bom.missing)}", file=sys.stderr)

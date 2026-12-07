@@ -153,6 +153,33 @@ def test_the_manufacturer_comes_from_the_part_choice_with_the_suppliers_part_num
     assert bom.components["J1"]["mpn"] == "5-1" and bom.components["J1"]["manufacturer"] == "TE"
 
 
+def test_a_stale_bomdoc_borrows_the_manufacturer_from_the_other_sides_bomdoc_instead_of_showing_blanks(monkeypatch):
+    fresh = "\r\n".join([
+        "|RECORD=CatalogItem|UNIQUEID=lib\\RES|DESIGNITEMID=RES",
+        "|RECORD=PartChoice|MANUFACTURER=Yageo|MANUFACTURERPARTNO=RC-A|SUPPLIER=DigiKey|SUPPLIERPARTNO=111-ND",
+    ]).encode()
+    stale = b"|RECORD=CatalogItem|UNIQUEID=lib\\OTHER|DESIGNITEMID=OTHER"
+    parts = [part("R1", **{"Supplier 1": "DigiKey", "Supplier Part Number 1": "111-ND"})]
+    monkeypatch.setattr(bomdiff, "_parse", lambda data, name: parts)
+    inputs = lambda doc: bomdiff.Inputs(b"[Design]\r\n", {"main.SchDoc": b"x"}, [], {"hw/main.BomDoc": doc})
+    old_in, new_in = inputs(stale), inputs(fresh)
+    assert bomdiff.build_bom(old_in).components["R1"]["mpn"] == ""
+    old, new = bomdiff.build_bom(old_in, new_in), bomdiff.build_bom(new_in, old_in)
+    assert old.components["R1"]["mpn"] == new.components["R1"]["mpn"] == "RC-A"
+    assert [r.status for r in bomdiff.compare(old, new)] == ["same"]
+
+
+def test_the_most_common_manufacturer_part_fills_in_when_the_supplier_number_picks_none(monkeypatch):
+    bomdoc = "\r\n".join([
+        "|RECORD=CatalogItem|UNIQUEID=lib\\IC|DESIGNITEMID=IC",
+        "|RECORD=PartChoice|MANUFACTURER=TI|MANUFACTURERPARTNO=IC-R|SUPPLIER=A|SUPPLIERPARTNO=1",
+        "|RECORD=PartChoice|MANUFACTURER=TI|MANUFACTURERPARTNO=IC-R|SUPPLIER=B|SUPPLIERPARTNO=2",
+        "|RECORD=PartChoice|MANUFACTURER=TI|MANUFACTURERPARTNO=IC-T|SUPPLIER=C|SUPPLIERPARTNO=3",
+    ]).encode()
+    bom = bom_from(monkeypatch, [part("U1", libref="IC", **{"Supplier Part Number 1": "9-unknown"})], {"x.BomDoc": bomdoc})
+    assert bom.components["U1"]["mpn"] == "IC-R" and bom.components["U1"]["manufacturer"] == "TI"
+
+
 def test_yageo_and_yageo_group_are_one_manufacturer(monkeypatch):
     a = bom_from(monkeypatch, [part("R1", **{"Manufacturer 1": "Yageo"})])
     b = bom_from(monkeypatch, [part("R1", **{"Manufacturer 1": "Yageo Group"})])
